@@ -1,72 +1,74 @@
-# Live Site - https://githubjob2021.netlify.app/
+# GitHub Jobs
 
-# Getting Started with Create React App
+A modern React job board for discovering engineering and remote roles from live public feeds, searching by keyword and location, bookmarking favorites, and tracking new matches with browser-saved job alerts.
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+## Screenshots
 
-## Available Scripts
+### Job Feed & Search
+![Job Feed and Search](docs/screenshots/jobs-feed.jpg)
 
-In the project directory, you can run:
+### Set Job Alert Modal
+![Set Job Alert Modal](docs/screenshots/job-alert-modal.jpg)
 
-### `npm start`
+### Alerts Management & Match Banner
+![Alerts Tab](docs/screenshots/alerts-tab.jpg)
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+## Features
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+- **Live Job Feeds**: Combines live listings from [Arbeitnow](https://www.arbeitnow.com/api/job-board-api) and [Remotive](https://remotive.com/api/remote-jobs), replacing the retired GitHub Jobs API, with graceful fallback if either feed is unavailable.
+- **Keyword & Location Search**: Filter jobs instantaneously by title, company, tag, description excerpt, city, country, or `Remote`.
+- **Recent Searches**: Saves up to 6 recent searches in browser storage so you can re-apply or remove past queries in one click.
+- **Saved Bookmarks**: Save and manage favorite listings in a dedicated **Saved** tab persisted in `localStorage`.
+- **Job Alerts & Notifications**: Create alerts via the **Set Job Alert** modal (pre-filled from your active search with a live match preview), choose a check preference (`Instant`, `Daily`, or `Weekly`), optionally enable browser push notifications, and manage/pause/delete alerts in the **Alerts** tab. Newly discovered matches on load or refresh trigger an in-app banner.
+- **Clean, Accessible Job Cards**: Displays unboxed metadata, resilient company avatar/monogram fallbacks, expandable plain-text job descriptions (parsed safely via `DOMParser`), and direct external apply links.
 
-### `npm test`
+> **Note:** Bookmarks, recent searches, and job alerts are stored locally in your browser (`localStorage`). Optional email addresses saved on alerts are not emailed automatically because no mail server is configured in this client-only app.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Getting Started
 
-### `npm run build`
+### Prerequisites
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+- Node.js (v16+ or v22+ supported via `--openssl-legacy-provider` in npm scripts)
+- npm
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+### Install & Run
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+```bash
+npm install
+npm run dev
+```
 
-### `npm run eject`
+The app runs on [http://localhost:3000](http://localhost:3000).
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+### Available Scripts
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+| Command | Description |
+| :--- | :--- |
+| `npm run dev` | Starts the development server on port `3000` (`0.0.0.0`). |
+| `npm start` | Alias for starting the development server on port `3000`. |
+| `npm run build` | Creates a production build in the `build/` folder. |
+| `npm test` | Launches the Jest test runner in watch mode. |
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+## Project Structure
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+```text
+├── docs/screenshots/       # README preview screenshots
+├── public/                 # HTML template, manifest, icons
+└── src/
+    ├── App.js              # Main layout, tabs, filtering, and alert matching
+    ├── Job.js              # Job card with bookmark toggle and expandable details
+    ├── JobAlertModal.js    # Set Job Alert subscription modal dialog
+    ├── SearchForm.js       # Keyword, location, and recent searches bar
+    ├── jobUtils.js         # Safe HTML text extraction, URL validation, formatting
+    ├── useFetchJobs.js     # Fetches and normalizes live Arbeitnow & Remotive feeds
+    ├── useLocalStorage.js  # Safe localStorage persistence hook
+    ├── index.css           # Design tokens, layout, cards, modal, and responsive styles
+    └── index.js            # React entry point
+```
 
-## Learn More
+## Tech Stack
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- **React 17** (Create React App / `react-scripts` 4)
+- **Axios** for API requests
+- **Bootstrap 4.6** utility classes + custom CSS tokens (`Plus Jakarta Sans` & `DM Sans`)
+- **Arbeitnow & Remotive** public job APIs
