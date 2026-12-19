@@ -1,0 +1,100 @@
+// Safely parses external HTML job descriptions into plain text paragraphs and excerpts
+// without ever using dangerouslySetInnerHTML.
+
+export function extractTextBlocks(htmlString) {
+  if (!htmlString || typeof htmlString !== 'string') {
+    return { excerpt: '', blocks: [] };
+  }
+
+  let doc;
+  try {
+    const parser = new DOMParser();
+    doc = parser.parseFromString(htmlString, 'text/html');
+  } catch {
+    const clean = htmlString.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return {
+      excerpt: clean.slice(0, 190),
+      blocks: clean ? [{ type: 'p', text: clean }] : [],
+    };
+  }
+
+  // Remove non-content elements and tracking pixels
+  doc.querySelectorAll('script, style, img, noscript, iframe, svg').forEach((el) => el.remove());
+
+  const blocks = [];
+  const candidates = doc.body.querySelectorAll('h1, h2, h3, h4, p, li');
+
+  if (candidates.length > 0) {
+    candidates.forEach((node) => {
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+        blocks.push({ type: 'heading', text });
+      } else if (tag === 'li') {
+        blocks.push({ type: 'li', text });
+      } else {
+        blocks.push({ type: 'p', text });
+      }
+    });
+  } else {
+    const rawText = (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+    if (rawText) {
+      blocks.push({ type: 'p', text: rawText });
+    }
+  }
+
+  const fullText = blocks
+    .filter((b) => b.type !== 'heading')
+    .map((b) => b.text)
+    .join(' ')
+    .trim();
+
+  const excerptSource = fullText || (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+  const excerpt =
+    excerptSource.length > 190
+      ? excerptSource.slice(0, 187).replace(/\s+\S*$/, '') + '...'
+      : excerptSource;
+
+  return { excerpt, blocks };
+}
+
+export function isSafeHttpUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function formatJobType(rawType) {
+  if (!rawType || typeof rawType !== 'string') return '';
+  return rawType
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+export function formatRelativeDate(timestamp) {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const diffMs = Date.now() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  if (diffDays <= 0) return 'Today';
+  if (diffDays === 1) return '1d ago';
+  if (diffDays < 30) return `${diffDays}d ago`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+export function getCompanyInitials(company) {
+  if (!company || typeof company !== 'string') return 'JB';
+  const cleaned = company.trim().split(/\s+/).filter(Boolean);
+  if (cleaned.length === 1) {
+    return cleaned[0].slice(0, 2).toUpperCase();
+  }
+  return (cleaned[0][0] + cleaned[1][0]).toUpperCase();
+}

@@ -1,0 +1,153 @@
+import React from 'react';
+
+function SearchIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  );
+}
+
+function LocationIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
+
+export default function SearchForm({
+  keyword,
+  location,
+  onKeywordChange,
+  onLocationChange,
+  onSubmit,
+  onClearAll,
+  recentSearches,
+  onApplyRecentSearch,
+  onRemoveRecentSearch,
+  onClearRecentSearches,
+}) {
+  const hasFilters = Boolean(keyword.trim() || location.trim());
+
+  return (
+    <section className="search-section" aria-label="Job search">
+      <form className="search-bar" onSubmit={onSubmit} role="search">
+        <div className="search-field">
+          <span className="search-field-icon">
+            <SearchIcon />
+          </span>
+          <input
+            id="job-keyword-input"
+            type="text"
+            className="search-input"
+            value={keyword}
+            onChange={(e) => onKeywordChange(e.target.value)}
+            placeholder="Job title, company, or keyword"
+            aria-label="Job title, company, or keyword"
+          />
+          {keyword && (
+            <button
+              type="button"
+              className="field-clear-btn"
+              onClick={() => onKeywordChange('')}
+              aria-label="Clear keyword"
+            >
+              <CloseIcon />
+            </button>
+          )}
+        </div>
+
+        <div className="search-divider" aria-hidden="true" />
+
+        <div className="search-field">
+          <span className="search-field-icon">
+            <LocationIcon />
+          </span>
+          <input
+            id="job-location-input"
+            type="text"
+            className="search-input"
+            value={location}
+            onChange={(e) => onLocationChange(e.target.value)}
+            placeholder="City, country, or Remote"
+            aria-label="Location"
+          />
+          {location && (
+            <button
+              type="button"
+              className="field-clear-btn"
+              onClick={() => onLocationChange('')}
+              aria-label="Clear location"
+            >
+              <CloseIcon />
+            </button>
+          )}
+        </div>
+
+        <div className="search-actions">
+          <button type="submit" className="btn-primary-action">
+            Search
+          </button>
+          {hasFilters && (
+            <button type="button" className="btn-text-subtle" onClick={onClearAll}>
+              Clear
+            </button>
+          )}
+        </div>
+      </form>
+
+      {recentSearches.length > 0 && (
+        <div className="recent-searches" aria-label="Recent searches">
+          <span className="recent-label">Recent:</span>
+          <div className="recent-list">
+            {recentSearches.map((item) => {
+              const label =
+                item.keyword && item.location
+                  ? `${item.keyword} · ${item.location}`
+                  : item.keyword || item.location;
+
+              return (
+                <div className="recent-item" key={item.id}>
+                  <button
+                    type="button"
+                    className="recent-apply-btn"
+                    onClick={() => onApplyRecentSearch(item)}
+                  >
+                    {label}
+                  </button>
+                  <button
+                    type="button"
+                    className="recent-remove-btn"
+                    onClick={() => onRemoveRecentSearch(item.id)}
+                    aria-label={`Remove recent search ${label}`}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="recent-clear-all"
+            onClick={onClearRecentSearches}
+          >
+            Clear all
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
