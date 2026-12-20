@@ -98,3 +98,24 @@ export function getCompanyInitials(company) {
   }
   return (cleaned[0][0] + cleaned[1][0]).toUpperCase();
 }
+
+export const JOB_STATUSES = [
+  { value: 'saved', label: 'Saved' },
+  { value: 'applied', label: 'Applied' },
+  { value: 'interview', label: 'Interview' },
+  { value: 'offer', label: 'Offer' },
+  { value: 'rejected', label: 'Rejected' },
+];
+
+export function getStatusLabel(statusValue) {
+  const match = JOB_STATUSES.find((item) => item.value === statusValue);
+  return match ? match.label : 'Saved';
+}
+
+export function getTodayDateString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}

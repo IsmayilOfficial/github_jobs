@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { formatRelativeDate, getCompanyInitials } from './jobUtils';
+import {
+  formatRelativeDate,
+  getCompanyInitials,
+  JOB_STATUSES,
+  getStatusLabel,
+} from './jobUtils';
 
 function BookmarkIcon({ filled }) {
   return (
@@ -39,7 +44,13 @@ function ExternalLinkIcon() {
   );
 }
 
-export default function Job({ job, isSaved, onToggleSave }) {
+export default function Job({
+  job,
+  isSaved,
+  onToggleSave,
+  showTracker = false,
+  onUpdateTracking,
+}) {
   const [expanded, setExpanded] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -47,7 +58,20 @@ export default function Job({ job, isSaved, onToggleSave }) {
   const dateLabel = formatRelativeDate(job.createdAt);
   const showLogo = Boolean(job.logo) && !logoFailed;
 
-  const metaParts = [job.location, job.type, job.salary, dateLabel, job.source].filter(Boolean);
+  const statusValue = job.status || 'saved';
+  const appliedDateValue = job.appliedDate || '';
+  const notesValue = job.notes || '';
+
+  const metaParts = [
+    job.location,
+    job.type,
+    job.salary,
+    dateLabel,
+    job.source,
+    isSaved && !showTracker && statusValue !== 'saved'
+      ? `Status: ${getStatusLabel(statusValue)}`
+      : '',
+  ].filter(Boolean);
 
   return (
     <article className="job-card">
@@ -96,6 +120,57 @@ export default function Job({ job, isSaved, onToggleSave }) {
               <span className="meta-item">{part}</span>
             </React.Fragment>
           ))}
+        </div>
+      )}
+
+      {showTracker && onUpdateTracking && (
+        <div className="tracker-section" aria-label="Application tracking">
+          <div className="tracker-controls-row">
+            <div className="tracker-field">
+              <label htmlFor={`status-${job.id}`} className="tracker-label">
+                Status
+              </label>
+              <select
+                id={`status-${job.id}`}
+                className={`tracker-select status-${statusValue}`}
+                value={statusValue}
+                onChange={(e) => onUpdateTracking(job.id, { status: e.target.value })}
+              >
+                {JOB_STATUSES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="tracker-field">
+              <label htmlFor={`applied-date-${job.id}`} className="tracker-label">
+                Applied date
+              </label>
+              <input
+                id={`applied-date-${job.id}`}
+                type="date"
+                className="tracker-date-input"
+                value={appliedDateValue}
+                onChange={(e) => onUpdateTracking(job.id, { appliedDate: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="tracker-notes-field">
+            <label htmlFor={`notes-${job.id}`} className="tracker-label">
+              Private notes
+            </label>
+            <textarea
+              id={`notes-${job.id}`}
+              className="tracker-notes-input"
+              rows={2}
+              value={notesValue}
+              onChange={(e) => onUpdateTracking(job.id, { notes: e.target.value })}
+              placeholder="Add recruiter contacts, interview prep, salary expectations, or follow-up reminders..."
+            />
+          </div>
         </div>
       )}
 

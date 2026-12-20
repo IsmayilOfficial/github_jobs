@@ -30,8 +30,13 @@ function CloseIcon() {
 export default function SearchForm({
   keyword,
   location,
+  remoteOnly,
+  jobType,
+  availableJobTypes,
   onKeywordChange,
   onLocationChange,
+  onRemoteOnlyChange,
+  onJobTypeChange,
   onSubmit,
   onClearAll,
   recentSearches,
@@ -39,7 +44,7 @@ export default function SearchForm({
   onRemoveRecentSearch,
   onClearRecentSearches,
 }) {
-  const hasFilters = Boolean(keyword.trim() || location.trim());
+  const hasFilters = Boolean(keyword.trim() || location.trim() || remoteOnly || jobType);
 
   return (
     <section className="search-section" aria-label="Job search">
@@ -108,46 +113,77 @@ export default function SearchForm({
         </div>
       </form>
 
-      {recentSearches.length > 0 && (
-        <div className="recent-searches" aria-label="Recent searches">
-          <span className="recent-label">Recent:</span>
-          <div className="recent-list">
-            {recentSearches.map((item) => {
-              const label =
-                item.keyword && item.location
-                  ? `${item.keyword} · ${item.location}`
-                  : item.keyword || item.location;
+      <div className="filter-bar" aria-label="Job filters">
+        <button
+          type="button"
+          className={`filter-toggle-btn${remoteOnly ? ' is-active' : ''}`}
+          aria-pressed={remoteOnly}
+          onClick={() => onRemoteOnlyChange(!remoteOnly)}
+        >
+          Remote only
+        </button>
 
-              return (
-                <div className="recent-item" key={item.id}>
-                  <button
-                    type="button"
-                    className="recent-apply-btn"
-                    onClick={() => onApplyRecentSearch(item)}
-                  >
-                    {label}
-                  </button>
-                  <button
-                    type="button"
-                    className="recent-remove-btn"
-                    onClick={() => onRemoveRecentSearch(item.id)}
-                    aria-label={`Remove recent search ${label}`}
-                  >
-                    <CloseIcon />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            className="recent-clear-all"
-            onClick={onClearRecentSearches}
+        <div className="filter-select-wrap">
+          <label htmlFor="job-type-filter" className="filter-select-label">
+            Type
+          </label>
+          <select
+            id="job-type-filter"
+            className="filter-select"
+            value={jobType}
+            onChange={(e) => onJobTypeChange(e.target.value)}
+            aria-label="Filter by job type"
           >
-            Clear all
-          </button>
+            <option value="">All types</option>
+            {availableJobTypes.map((typeOption) => (
+              <option key={typeOption} value={typeOption}>
+                {typeOption}
+              </option>
+            ))}
+          </select>
         </div>
-      )}
+
+        {recentSearches.length > 0 && (
+          <div className="recent-searches-inline" aria-label="Recent searches">
+            <span className="recent-label">Recent:</span>
+            <div className="recent-list">
+              {recentSearches.map((item) => {
+                const label =
+                  item.keyword && item.location
+                    ? `${item.keyword} · ${item.location}`
+                    : item.keyword || item.location;
+
+                return (
+                  <div className="recent-item" key={item.id}>
+                    <button
+                      type="button"
+                      className="recent-apply-btn"
+                      onClick={() => onApplyRecentSearch(item)}
+                    >
+                      {label}
+                    </button>
+                    <button
+                      type="button"
+                      className="recent-remove-btn"
+                      onClick={() => onRemoveRecentSearch(item.id)}
+                      aria-label={`Remove recent search ${label}`}
+                    >
+                      <CloseIcon />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="recent-clear-all"
+              onClick={onClearRecentSearches}
+            >
+              Clear all
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

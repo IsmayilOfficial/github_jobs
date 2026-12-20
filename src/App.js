@@ -1,9 +1,10 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import useFetchJobs from './useFetchJobs';
 import useLocalStorage from './useLocalStorage';
 import SearchForm from './SearchForm';
 import Job from './Job';
 import JobAlertModal from './JobAlertModal';
+import { JOB_STATUSES, getTodayDateString } from './jobUtils';
 
 const PAGE_SIZE = 20;
 const MAX_RECENT_SEARCHES = 6;
@@ -13,6 +14,22 @@ const FREQUENCY_LABELS = {
   daily: 'Daily checks',
   weekly: 'Weekly checks',
 };
+
+function getInitialTheme() {
+  try {
+    const stored = window.localStorage.getItem('github_jobs_theme_v1');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (parsed === 'dark' || parsed === 'light') return parsed;
+    }
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  } catch {
+    // Default to light
+  }
+  return 'light';
+}
 
 function RefreshIcon() {
   return (
@@ -33,7 +50,57 @@ function BellIcon() {
   );
 }
 
-function jobMatchesCriteria(job, keywordText, locationText) {
+function SunIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="5" />
+      <line x1="12" y1="1" x2="12" y2="3" />
+      <line x1="12" y1="21" x2="12" y2="23" />
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+      <line x1="1" y1="12" x2="3" y2="12" />
+      <line x1="21" y1="12" x2="23" y2="12" />
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" y1="3" x2="12" y2="15" />
+    </svg>
+  );
+}
+
+function matchesJobType(jobTypeField, selectedType) {
+  if (!selectedType) return true;
+  if (!jobTypeField || typeof jobTypeField !== 'string') return false;
+  return jobTypeField.toLowerCase().includes(selectedType.toLowerCase());
+}
+
+function jobMatchesCriteria(job, keywordText, locationText, remoteOnly = false, jobType = '') {
   const kw = (keywordText || '').trim().toLowerCase();
   const loc = (locationText || '').trim().toLowerCase();
 
@@ -49,7 +116,15 @@ function jobMatchesCriteria(job, keywordText, locationText) {
     job.location.toLowerCase().includes(loc) ||
     (loc === 'remote' && job.remote);
 
-  return matchesKeyword && matchesLocation;
+  const matchesRemote =
+    !remoteOnly ||
+    Boolean(job.remote) ||
+    (job.location || '').toLowerCase().includes('remote') ||
+    (job.type || '').toLowerCase().includes('remote');
+
+  const matchesType = matchesJobType(job.type, jobType);
+
+  return matchesKeyword && matchesLocation && matchesRemote && matchesType;
 }
 
 function formatAlertLabel(alert) {
@@ -83,21 +158,64 @@ function SkeletonList() {
 function App() {
   const [keyword, setKeyword] = useState('');
   const [location, setLocation] = useState('');
+  const [remoteOnly, setRemoteOnly] = useState(false);
+  const [jobType, setJobType] = useState('');
   const [view, setView] = useState('all'); // 'all' | 'saved' | 'alerts'
+  const [savedStatusFilter, setSavedStatusFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [alertNotice, setAlertNotice] = useState(null);
+  const [backupNotice, setBackupNotice] = useState(null);
 
   const [savedJobs, setSavedJobs] = useLocalStorage('github_jobs_bookmarks_v1', []);
   const [recentSearches, setRecentSearches] = useLocalStorage('github_jobs_recent_searches_v1', []);
   const [alerts, setAlerts] = useLocalStorage('github_jobs_alerts_v1', []);
+  const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
+
+  const fileInputRef = useRef(null);
 
   const { jobs, loading, error, sources, refetch } = useFetchJobs();
 
-  const savedIds = useMemo(() => new Set(savedJobs.map((j) => j.id)), [savedJobs]);
+  // Keep <html data-theme> and native control color-scheme synced
+  useEffect(() => {
+    const safeTheme = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', safeTheme);
+    document.documentElement.style.colorScheme = safeTheme;
+  }, [theme]);
+
+  const savedById = useMemo(() => {
+    const map = new Map();
+    savedJobs.forEach((job) => {
+      map.set(job.id, job);
+    });
+    return map;
+  }, [savedJobs]);
+
+  const availableJobTypes = useMemo(() => {
+    const defaults = ['Full Time', 'Part Time', 'Contract', 'Internship', 'Freelance', 'On-site', 'Remote'];
+    const found = new Set(defaults);
+    [...jobs, ...savedJobs].forEach((job) => {
+      if (!job.type) return;
+      job.type
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .forEach((part) => found.add(part));
+    });
+    return Array.from(found).sort((a, b) => a.localeCompare(b));
+  }, [jobs, savedJobs]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: savedJobs.length, saved: 0, applied: 0, interview: 0, offer: 0, rejected: 0 };
+    savedJobs.forEach((job) => {
+      const s = job.status && counts[job.status] !== undefined ? job.status : 'saved';
+      counts[s] += 1;
+    });
+    return counts;
+  }, [savedJobs]);
 
   const countMatchingLiveJobs = useCallback(
-    (kw, loc) => jobs.filter((job) => jobMatchesCriteria(job, kw, loc)).length,
+    (kw, loc) => jobs.filter((job) => jobMatchesCriteria(job, kw, loc, false, '')).length,
     [jobs]
   );
 
@@ -113,7 +231,7 @@ function App() {
 
       const seenSet = new Set(alert.seenJobIds || []);
       const matchingJobs = jobs.filter((job) =>
-        jobMatchesCriteria(job, alert.keyword, alert.location)
+        jobMatchesCriteria(job, alert.keyword, alert.location, false, '')
       );
       const brandNew = matchingJobs.filter((job) => !seenSet.has(job.id));
 
@@ -169,13 +287,173 @@ function App() {
       if (prev.some((item) => item.id === job.id)) {
         return prev.filter((item) => item.id !== job.id);
       }
-      return [{ ...job, savedAt: Date.now() }, ...prev];
+      return [
+        {
+          ...job,
+          savedAt: Date.now(),
+          status: job.status || 'saved',
+          appliedDate: job.appliedDate || '',
+          notes: job.notes || '',
+        },
+        ...prev,
+      ];
     });
+  };
+
+  const handleUpdateTracking = (jobId, updates) => {
+    setSavedJobs((prev) =>
+      prev.map((item) => {
+        if (item.id !== jobId) return item;
+        const next = { ...item, ...updates, updatedAt: Date.now() };
+        if (updates.status === 'applied' && !item.appliedDate && !updates.appliedDate) {
+          next.appliedDate = getTodayDateString();
+        }
+        return next;
+      })
+    );
+  };
+
+  const handleExportBackup = () => {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      theme,
+      savedJobs,
+      alerts,
+      recentSearches,
+    };
+
+    try {
+      const json = JSON.stringify(payload, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `github-jobs-backup-${getTodayDateString()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setBackupNotice({
+        tone: 'success',
+        message: `Exported ${savedJobs.length} saved ${savedJobs.length === 1 ? 'job' : 'jobs'}, ${alerts.length} ${
+          alerts.length === 1 ? 'alert' : 'alerts'
+        }, and ${recentSearches.length} recent ${recentSearches.length === 1 ? 'search' : 'searches'}.`,
+      });
+    } catch {
+      setBackupNotice({
+        tone: 'error',
+        message: 'Could not create the backup file. Please try again.',
+      });
+    }
+  };
+
+  const handleTriggerImport = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleImportFileChange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        if (!parsed || typeof parsed !== 'object') {
+          throw new Error('Invalid backup structure');
+        }
+
+        const hasValidSaved = Array.isArray(parsed.savedJobs);
+        const hasValidAlerts = Array.isArray(parsed.alerts);
+        const hasValidRecent = Array.isArray(parsed.recentSearches);
+
+        if (!hasValidSaved && !hasValidAlerts && !hasValidRecent) {
+          throw new Error('No recognized backup data found in file.');
+        }
+
+        let mergedSavedCount = 0;
+        let mergedAlertsCount = 0;
+
+        if (hasValidSaved) {
+          const incoming = parsed.savedJobs.filter(
+            (item) => item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string'
+          );
+          mergedSavedCount = incoming.length;
+          setSavedJobs((prev) => {
+            const byId = new Map(prev.map((j) => [j.id, j]));
+            incoming.forEach((item) => {
+              const existing = byId.get(item.id);
+              byId.set(item.id, {
+                ...(existing || {}),
+                ...item,
+                status: item.status || (existing && existing.status) || 'saved',
+                appliedDate: typeof item.appliedDate === 'string' ? item.appliedDate : (existing && existing.appliedDate) || '',
+                notes: typeof item.notes === 'string' ? item.notes : (existing && existing.notes) || '',
+              });
+            });
+            return Array.from(byId.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          });
+        }
+
+        if (hasValidAlerts) {
+          const incomingAlerts = parsed.alerts.filter(
+            (item) => item && typeof item === 'object' && typeof item.id === 'string'
+          );
+          mergedAlertsCount = incomingAlerts.length;
+          setAlerts((prev) => {
+            const byId = new Map(prev.map((a) => [a.id, a]));
+            incomingAlerts.forEach((item) => byId.set(item.id, item));
+            return Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          });
+        }
+
+        if (hasValidRecent) {
+          const incomingRecent = parsed.recentSearches.filter(
+            (item) => item && typeof item === 'object' && typeof item.id === 'string'
+          );
+          setRecentSearches((prev) => {
+            const byId = new Map(prev.map((r) => [r.id, r]));
+            incomingRecent.forEach((item) => byId.set(item.id, item));
+            return Array.from(byId.values())
+              .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+              .slice(0, MAX_RECENT_SEARCHES);
+          });
+        }
+
+        if (parsed.theme === 'dark' || parsed.theme === 'light') {
+          setTheme(parsed.theme);
+        }
+
+        setBackupNotice({
+          tone: 'success',
+          message: `Imported ${mergedSavedCount} saved ${mergedSavedCount === 1 ? 'job' : 'jobs'} and ${mergedAlertsCount} ${
+            mergedAlertsCount === 1 ? 'alert' : 'alerts'
+          } into your browser.`,
+        });
+      } catch (err) {
+        setBackupNotice({
+          tone: 'error',
+          message: err && err.message ? `Import failed: ${err.message}` : 'Import failed: invalid JSON backup file.',
+        });
+      }
+    };
+    reader.onerror = () => {
+      setBackupNotice({
+        tone: 'error',
+        message: 'Could not read the selected file. Please try again.',
+      });
+    };
+    reader.readAsText(file);
   };
 
   const handleCreateAlert = ({ keyword: kw, location: loc, email, frequency, browserNotify }) => {
     const initialMatches = jobs
-      .filter((job) => jobMatchesCriteria(job, kw, loc))
+      .filter((job) => jobMatchesCriteria(job, kw, loc, false, ''))
       .map((job) => job.id);
 
     const newAlert = {
@@ -208,6 +486,8 @@ function App() {
   const handleViewAlertMatches = (alert) => {
     setKeyword(alert.keyword || '');
     setLocation(alert.location || '');
+    setRemoteOnly(false);
+    setJobType('');
     setVisibleCount(PAGE_SIZE);
     setView('all');
     setAlertNotice(null);
@@ -249,9 +529,22 @@ function App() {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const handleRemoteOnlyChange = (value) => {
+    setRemoteOnly(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const handleJobTypeChange = (value) => {
+    setJobType(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleClearFilters = () => {
     setKeyword('');
     setLocation('');
+    setRemoteOnly(false);
+    setJobType('');
+    setSavedStatusFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
 
@@ -275,22 +568,42 @@ function App() {
     setView('all');
     setKeyword('');
     setLocation('');
+    setRemoteOnly(false);
+    setJobType('');
+    setSavedStatusFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
 
   const activeSourceList = view === 'saved' ? savedJobs : jobs;
 
   const filteredJobs = useMemo(() => {
-    return activeSourceList.filter((job) => jobMatchesCriteria(job, keyword, location));
-  }, [activeSourceList, keyword, location]);
+    return activeSourceList.filter((job) => {
+      if (view === 'saved' && savedStatusFilter !== 'all') {
+        const jobStatus = job.status || 'saved';
+        if (jobStatus !== savedStatusFilter) return false;
+      }
+      return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType);
+    });
+  }, [activeSourceList, view, savedStatusFilter, keyword, location, remoteOnly, jobType]);
 
   const displayedJobs = filteredJobs.slice(0, visibleCount);
   const hasMore = filteredJobs.length > displayedJobs.length;
-  const hasActiveFilters = Boolean(keyword.trim() || location.trim());
+  const hasActiveFilters = Boolean(
+    keyword.trim() || location.trim() || remoteOnly || jobType || (view === 'saved' && savedStatusFilter !== 'all')
+  );
   const sourceLabel = sources.length > 0 ? `Live from ${sources.join(' & ')}` : '';
 
   return (
     <div className="app-shell">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="sr-only-input"
+        onChange={handleImportFileChange}
+        aria-label="Import backup JSON file"
+      />
+
       <header className="top-bar">
         <div className="top-bar-inner">
           <button type="button" className="brand-mark" onClick={handleBrandClick}>
@@ -330,6 +643,15 @@ function App() {
           <div className="top-bar-action">
             <button
               type="button"
+              className="btn-theme-toggle"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            </button>
+            <button
+              type="button"
               className="btn-header-alert"
               onClick={() => setAlertModalOpen(true)}
             >
@@ -344,7 +666,7 @@ function App() {
         <div className="hero-header">
           <h1 className="hero-title">
             {view === 'saved'
-              ? 'Your saved jobs'
+              ? 'Application tracker & saved jobs'
               : view === 'alerts'
               ? 'Your job alerts'
               : 'Find your next engineering and remote role'}
@@ -352,8 +674,8 @@ function App() {
           <p className="hero-subtitle">
             {view === 'saved'
               ? savedJobs.length === 0
-                ? 'Bookmark roles while browsing to keep them handy in your browser.'
-                : `${savedJobs.length} bookmarked ${savedJobs.length === 1 ? 'role' : 'roles'} saved in this browser.`
+                ? 'Bookmark roles while browsing to track statuses, applied dates, and private notes locally.'
+                : `${savedJobs.length} tracked ${savedJobs.length === 1 ? 'role' : 'roles'} · ${statusCounts.applied} applied · ${statusCounts.interview} interview · ${statusCounts.offer} offer`
               : view === 'alerts'
               ? alerts.length === 0
                 ? 'Create an alert to track new roles that match your target keyword or location.'
@@ -362,7 +684,7 @@ function App() {
                   } checking live listings in this browser.`
               : loading
               ? 'Fetching live job listings...'
-              : `${jobs.length} live ${jobs.length === 1 ? 'role' : 'roles'} ready to search by keyword and location.`}
+              : `${jobs.length} live ${jobs.length === 1 ? 'role' : 'roles'} ready to search by keyword, location, remote status, and job type.`}
           </p>
         </div>
 
@@ -393,12 +715,33 @@ function App() {
           </div>
         )}
 
+        {backupNotice && (
+          <div
+            className={`backup-banner${backupNotice.tone === 'error' ? ' is-error' : ''}`}
+            role={backupNotice.tone === 'error' ? 'alert' : 'status'}
+          >
+            <span>{backupNotice.message}</span>
+            <button
+              type="button"
+              className="btn-text-subtle"
+              onClick={() => setBackupNotice(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {view !== 'alerts' && (
           <SearchForm
             keyword={keyword}
             location={location}
+            remoteOnly={remoteOnly}
+            jobType={jobType}
+            availableJobTypes={availableJobTypes}
             onKeywordChange={handleKeywordChange}
             onLocationChange={handleLocationChange}
+            onRemoteOnlyChange={handleRemoteOnlyChange}
+            onJobTypeChange={handleJobTypeChange}
             onSubmit={handleSearchSubmit}
             onClearAll={handleClearFilters}
             recentSearches={recentSearches}
@@ -406,6 +749,38 @@ function App() {
             onRemoveRecentSearch={handleRemoveRecentSearch}
             onClearRecentSearches={handleClearRecentSearches}
           />
+        )}
+
+        {view === 'saved' && savedJobs.length > 0 && (
+          <div className="status-filter-bar" role="tablist" aria-label="Filter saved jobs by status">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={savedStatusFilter === 'all'}
+              className={`status-filter-tab${savedStatusFilter === 'all' ? ' is-active' : ''}`}
+              onClick={() => {
+                setSavedStatusFilter('all');
+                setVisibleCount(PAGE_SIZE);
+              }}
+            >
+              All ({statusCounts.all})
+            </button>
+            {JOB_STATUSES.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="tab"
+                aria-selected={savedStatusFilter === option.value}
+                className={`status-filter-tab${savedStatusFilter === option.value ? ' is-active' : ''}`}
+                onClick={() => {
+                  setSavedStatusFilter(option.value);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+              >
+                {option.label} ({statusCounts[option.value]})
+              </button>
+            ))}
+          </div>
         )}
 
         {view === 'alerts' && (
@@ -416,15 +791,33 @@ function App() {
                   ? 'No alerts configured'
                   : `${alerts.length} saved ${alerts.length === 1 ? 'alert' : 'alerts'}`}
               </div>
-              <button
-                type="button"
-                className="btn-refresh"
-                onClick={refetch}
-                disabled={loading}
-              >
-                <RefreshIcon />
-                <span>{loading ? 'Checking...' : 'Check live feeds'}</span>
-              </button>
+              <div className="results-toolbar-actions">
+                <button
+                  type="button"
+                  className="btn-refresh"
+                  onClick={handleExportBackup}
+                >
+                  <DownloadIcon />
+                  <span>Export backup</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-refresh"
+                  onClick={handleTriggerImport}
+                >
+                  <UploadIcon />
+                  <span>Import backup</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-refresh"
+                  onClick={refetch}
+                  disabled={loading}
+                >
+                  <RefreshIcon />
+                  <span>{loading ? 'Checking...' : 'Check live feeds'}</span>
+                </button>
+              </div>
             </div>
 
             {alerts.length === 0 ? (
@@ -533,7 +926,27 @@ function App() {
               </div>
 
               <div className="results-toolbar-actions">
-                {view === 'all' && hasActiveFilters && (
+                {view === 'saved' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-refresh"
+                      onClick={handleExportBackup}
+                    >
+                      <DownloadIcon />
+                      <span>Export backup</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-refresh"
+                      onClick={handleTriggerImport}
+                    >
+                      <UploadIcon />
+                      <span>Import backup</span>
+                    </button>
+                  </>
+                )}
+                {view === 'all' && (keyword.trim() || location.trim()) && (
                   <button
                     type="button"
                     className="btn-inline-alert"
@@ -562,22 +975,31 @@ function App() {
                 <h2 className="state-title">
                   {view === 'saved' && !hasActiveFilters
                     ? 'No saved jobs yet'
-                    : 'No jobs match your search'}
+                    : 'No jobs match your filters'}
                 </h2>
                 <p className="state-description">
                   {view === 'saved' && !hasActiveFilters
-                    ? 'Click Save on any listing to bookmark it here for later review.'
-                    : 'Try broadening your keyword or set a job alert to watch for new matches.'}
+                    ? 'Click Save on any listing to track its status, applied date, and private notes here.'
+                    : 'Try broadening your filters or set a job alert to watch for new matches.'}
                 </p>
                 <div className="state-panel-actions">
                   {view === 'saved' && !hasActiveFilters ? (
-                    <button
-                      type="button"
-                      className="btn-primary-action"
-                      onClick={() => setView('all')}
-                    >
-                      Browse all jobs
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary-action"
+                        onClick={handleTriggerImport}
+                      >
+                        Import backup
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary-action"
+                        onClick={() => setView('all')}
+                      >
+                        Browse all jobs
+                      </button>
+                    </>
                   ) : (
                     <>
                       <button
@@ -587,13 +1009,15 @@ function App() {
                       >
                         Clear filters
                       </button>
-                      <button
-                        type="button"
-                        className="btn-primary-action"
-                        onClick={() => setAlertModalOpen(true)}
-                      >
-                        Set Job Alert
-                      </button>
+                      {view === 'all' && (
+                        <button
+                          type="button"
+                          className="btn-primary-action"
+                          onClick={() => setAlertModalOpen(true)}
+                        >
+                          Set Job Alert
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -601,14 +1025,20 @@ function App() {
             ) : (
               <>
                 <div className="jobs-list">
-                  {displayedJobs.map((job) => (
-                    <Job
-                      key={job.id}
-                      job={job}
-                      isSaved={savedIds.has(job.id)}
-                      onToggleSave={handleToggleSave}
-                    />
-                  ))}
+                  {displayedJobs.map((job) => {
+                    const savedEntry = savedById.get(job.id);
+                    const jobToRender = savedEntry ? { ...job, ...savedEntry } : job;
+                    return (
+                      <Job
+                        key={job.id}
+                        job={jobToRender}
+                        isSaved={Boolean(savedEntry)}
+                        onToggleSave={handleToggleSave}
+                        showTracker={view === 'saved'}
+                        onUpdateTracking={handleUpdateTracking}
+                      />
+                    );
+                  })}
                 </div>
 
                 {hasMore && (
@@ -634,7 +1064,16 @@ function App() {
       <footer className="app-footer">
         <div className="app-footer-inner">
           <span>GitHub Jobs</span>
-          <span>Live listings from Arbeitnow and Remotive · Bookmarks and alerts stored in your browser</span>
+          <div className="footer-actions">
+            <span>Live listings from Arbeitnow and Remotive</span>
+            <span className="meta-dot" aria-hidden="true">·</span>
+            <button type="button" className="footer-link-btn" onClick={handleExportBackup}>
+              Export JSON
+            </button>
+            <button type="button" className="footer-link-btn" onClick={handleTriggerImport}>
+              Import JSON
+            </button>
+          </div>
         </div>
       </footer>
 
