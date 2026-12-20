@@ -4,6 +4,7 @@ import {
   getCompanyInitials,
   JOB_STATUSES,
   getStatusLabel,
+  getFollowUpState,
 } from './jobUtils';
 
 function BookmarkIcon({ filled }) {
@@ -20,6 +21,43 @@ function BookmarkIcon({ filled }) {
       aria-hidden="true"
     >
       <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="20 6 9 17 4 12" />
     </svg>
   );
 }
@@ -53,6 +91,7 @@ export default function Job({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const initials = getCompanyInitials(job.company);
   const dateLabel = formatRelativeDate(job.createdAt);
@@ -60,7 +99,18 @@ export default function Job({
 
   const statusValue = job.status || 'saved';
   const appliedDateValue = job.appliedDate || '';
+  const followUpDateValue = job.followUpDate || '';
   const notesValue = job.notes || '';
+  const followUpState = isSaved ? getFollowUpState(followUpDateValue, statusValue) : null;
+
+  const followUpLabel =
+    followUpState === 'overdue'
+      ? `Follow-up overdue (${followUpDateValue})`
+      : followUpState === 'today'
+      ? 'Follow-up due today'
+      : followUpState === 'upcoming'
+      ? `Follow-up ${followUpDateValue}`
+      : '';
 
   const metaParts = [
     job.location,
@@ -72,6 +122,36 @@ export default function Job({
       ? `Status: ${getStatusLabel(statusValue)}`
       : '',
   ].filter(Boolean);
+
+  const handleCopyShareLink = async () => {
+    let shareUrl = job.url;
+    if (!shareUrl && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('q', job.title || '');
+      shareUrl = url.toString();
+    }
+    if (!shareUrl) return;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const tempInput = document.createElement('textarea');
+        tempInput.value = shareUrl;
+        tempInput.setAttribute('readonly', '');
+        tempInput.style.position = 'fixed';
+        tempInput.style.opacity = '0';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempInput);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
     <article className="job-card">
@@ -120,6 +200,14 @@ export default function Job({
               <span className="meta-item">{part}</span>
             </React.Fragment>
           ))}
+          {followUpLabel && (
+            <>
+              <span className="meta-dot" aria-hidden="true">
+                ·
+              </span>
+              <span className={`meta-followup is-${followUpState}`}>{followUpLabel}</span>
+            </>
+          )}
         </div>
       )}
 
@@ -154,6 +242,25 @@ export default function Job({
                 className="tracker-date-input"
                 value={appliedDateValue}
                 onChange={(e) => onUpdateTracking(job.id, { appliedDate: e.target.value })}
+              />
+            </div>
+
+            <div className="tracker-field">
+              <label htmlFor={`followup-date-${job.id}`} className="tracker-label">
+                Follow-up reminder
+              </label>
+              <input
+                id={`followup-date-${job.id}`}
+                type="date"
+                className={`tracker-date-input${
+                  followUpState === 'overdue'
+                    ? ' is-overdue'
+                    : followUpState === 'today'
+                    ? ' is-today'
+                    : ''
+                }`}
+                value={followUpDateValue}
+                onChange={(e) => onUpdateTracking(job.id, { followUpDate: e.target.value })}
               />
             </div>
           </div>
@@ -209,14 +316,26 @@ export default function Job({
       )}
 
       <div className="job-card-footer">
-        <button
-          type="button"
-          className="btn-secondary-action"
-          onClick={() => setExpanded((prev) => !prev)}
-          aria-expanded={expanded}
-        >
-          {expanded ? 'Hide details' : 'View details'}
-        </button>
+        <div className="job-footer-left">
+          <button
+            type="button"
+            className="btn-secondary-action"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+          >
+            {expanded ? 'Hide details' : 'View details'}
+          </button>
+
+          <button
+            type="button"
+            className={`btn-share-link${copied ? ' is-copied' : ''}`}
+            onClick={handleCopyShareLink}
+            aria-label={`Copy share link for ${job.title}`}
+          >
+            {copied ? <CheckIcon /> : <ShareIcon />}
+            <span>{copied ? 'Copied' : 'Share'}</span>
+          </button>
+        </div>
 
         {job.url && (
           <a

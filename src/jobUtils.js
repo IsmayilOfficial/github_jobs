@@ -119,3 +119,61 @@ export function getTodayDateString() {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+export function getFollowUpState(followUpDate, status) {
+  if (!followUpDate || status === 'rejected' || status === 'offer') return null;
+  const today = getTodayDateString();
+  if (followUpDate < today) return 'overdue';
+  if (followUpDate === today) return 'today';
+  return 'upcoming';
+}
+
+function escapeCsvCell(rawValue) {
+  const str = rawValue == null ? '' : String(rawValue);
+  // Prefix formula-triggering leading chars to protect spreadsheet apps
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+export function buildSavedJobsCsv(savedJobs) {
+  const headers = [
+    'Title',
+    'Company',
+    'Location',
+    'Type',
+    'Salary',
+    'Source',
+    'Status',
+    'Applied Date',
+    'Follow-Up Date',
+    'Posted Date',
+    'URL',
+    'Notes',
+  ];
+
+  const rows = savedJobs.map((job) => {
+    const postedDate =
+      job.createdAt && !Number.isNaN(new Date(job.createdAt).getTime())
+        ? new Date(job.createdAt).toISOString().slice(0, 10)
+        : '';
+
+    return [
+      job.title || '',
+      job.company || '',
+      job.location || '',
+      job.type || '',
+      job.salary || '',
+      job.source || '',
+      getStatusLabel(job.status || 'saved'),
+      job.appliedDate || '',
+      job.followUpDate || '',
+      postedDate,
+      job.url || '',
+      job.notes || '',
+    ]
+      .map(escapeCsvCell)
+      .join(',');
+  });
+
+  return [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
+}

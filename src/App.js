@@ -1,10 +1,17 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import useFetchJobs from './useFetchJobs';
 import useLocalStorage from './useLocalStorage';
+import useOnlineStatus from './useOnlineStatus';
 import SearchForm from './SearchForm';
 import Job from './Job';
 import JobAlertModal from './JobAlertModal';
-import { JOB_STATUSES, getTodayDateString } from './jobUtils';
+import PWAInstallButton from './PWAInstallButton';
+import {
+  JOB_STATUSES,
+  getTodayDateString,
+  getFollowUpState,
+  buildSavedJobsCsv,
+} from './jobUtils';
 
 const PAGE_SIZE = 20;
 const MAX_RECENT_SEARCHES = 6;
@@ -29,6 +36,15 @@ function getInitialTheme() {
     // Default to light
   }
   return 'light';
+}
+
+function getInitialKeywordFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('q') || '';
+  } catch {
+    return '';
+  }
 }
 
 function RefreshIcon() {
@@ -127,6 +143,18 @@ function jobMatchesCriteria(job, keywordText, locationText, remoteOnly = false, 
   return matchesKeyword && matchesLocation && matchesRemote && matchesType;
 }
 
+function sortJobs(list, sortBy) {
+  const copy = list.slice();
+  if (sortBy === 'oldest') {
+    copy.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  } else if (sortBy === 'company') {
+    copy.sort((a, b) => (a.company || '').localeCompare(b.company || '', undefined, { sensitivity: 'base' }));
+  } else {
+    copy.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+  return copy;
+}
+
 function formatAlertLabel(alert) {
   if (alert.keyword && alert.location) {
     return `${alert.keyword} · ${alert.location}`;
@@ -156,10 +184,11 @@ function SkeletonList() {
 }
 
 function App() {
-  const [keyword, setKeyword] = useState('');
+  const [keyword, setKeyword] = useState(getInitialKeywordFromUrl);
   const [location, setLocation] = useState('');
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [jobType, setJobType] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const [view, setView] = useState('all'); // 'all' | 'saved' | 'alerts'
   const [savedStatusFilter, setSavedStatusFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -173,8 +202,9 @@ function App() {
   const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
 
   const fileInputRef = useRef(null);
+  const isOnline = useOnlineStatus();
 
-  const { jobs, loading, error, sources, refetch } = useFetchJobs();
+  const { jobs, loading, error, sources, usingCache, refetch } = useFetchJobs();
 
   // Keep <html data-theme> and native control color-scheme synced
   useEffect(() => {
@@ -214,6 +244,13 @@ function App() {
     return counts;
   }, [savedJobs]);
 
+  const dueFollowUpsCount = useMemo(() => {
+    return savedJobs.reduce((count, job) => {
+      const st = getFollowUpState(job.followUpDate, job.status || 'saved');
+      return st === 'overdue' || st === 'today' ? count + 1 : count;
+    }, 0);
+  }, [savedJobs]);
+
   const countMatchingLiveJobs = useCallback(
     (kw, loc) => jobs.filter((job) => jobMatchesCriteria(job, kw, loc, false, '')).length,
     [jobs]
@@ -221,7 +258,7 @@ function App() {
 
   // Check active alerts whenever live jobs finish loading or refreshing
   useEffect(() => {
-    if (loading || error || jobs.length === 0 || alerts.length === 0) return;
+    if (loading || error || usingCache || jobs.length === 0 || alerts.length === 0) return;
 
     const discovered = [];
     let shouldUpdateAlerts = false;
@@ -280,7 +317,7 @@ function App() {
     }
     // Intentionally react to fresh live job batches only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobs, loading, error]);
+  }, [jobs, loading, error, usingCache]);
 
   const handleToggleSave = (job) => {
     setSavedJobs((prev) => {
@@ -293,6 +330,7 @@ function App() {
           savedAt: Date.now(),
           status: job.status || 'saved',
           appliedDate: job.appliedDate || '',
+          followUpDate: job.followUpDate || '',
           notes: job.notes || '',
         },
         ...prev,
@@ -311,6 +349,39 @@ function App() {
         return next;
       })
     );
+  };
+
+  const handleExportCsv = () => {
+    if (savedJobs.length === 0) {
+      setBackupNotice({
+        tone: 'error',
+        message: 'Save at least one job before exporting CSV.',
+      });
+      return;
+    }
+
+    try {
+      const csv = buildSavedJobsCsv(savedJobs);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `github-jobs-tracker-${getTodayDateString()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setBackupNotice({
+        tone: 'success',
+        message: `Exported ${savedJobs.length} tracked ${savedJobs.length === 1 ? 'job' : 'jobs'} to CSV.`,
+      });
+    } catch {
+      setBackupNotice({
+        tone: 'error',
+        message: 'Could not export CSV. Please try again.',
+      });
+    }
   };
 
   const handleExportBackup = () => {
@@ -393,6 +464,7 @@ function App() {
                 ...item,
                 status: item.status || (existing && existing.status) || 'saved',
                 appliedDate: typeof item.appliedDate === 'string' ? item.appliedDate : (existing && existing.appliedDate) || '',
+                followUpDate: typeof item.followUpDate === 'string' ? item.followUpDate : (existing && existing.followUpDate) || '',
                 notes: typeof item.notes === 'string' ? item.notes : (existing && existing.notes) || '',
               });
             });
@@ -539,6 +611,11 @@ function App() {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const handleSortByChange = (value) => {
+    setSortBy(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleClearFilters = () => {
     setKeyword('');
     setLocation('');
@@ -570,6 +647,7 @@ function App() {
     setLocation('');
     setRemoteOnly(false);
     setJobType('');
+    setSortBy('newest');
     setSavedStatusFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
@@ -577,21 +655,25 @@ function App() {
   const activeSourceList = view === 'saved' ? savedJobs : jobs;
 
   const filteredJobs = useMemo(() => {
-    return activeSourceList.filter((job) => {
+    const matched = activeSourceList.filter((job) => {
       if (view === 'saved' && savedStatusFilter !== 'all') {
         const jobStatus = job.status || 'saved';
         if (jobStatus !== savedStatusFilter) return false;
       }
       return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType);
     });
-  }, [activeSourceList, view, savedStatusFilter, keyword, location, remoteOnly, jobType]);
+    return sortJobs(matched, sortBy);
+  }, [activeSourceList, view, savedStatusFilter, keyword, location, remoteOnly, jobType, sortBy]);
 
   const displayedJobs = filteredJobs.slice(0, visibleCount);
   const hasMore = filteredJobs.length > displayedJobs.length;
   const hasActiveFilters = Boolean(
     keyword.trim() || location.trim() || remoteOnly || jobType || (view === 'saved' && savedStatusFilter !== 'all')
   );
-  const sourceLabel = sources.length > 0 ? `Live from ${sources.join(' & ')}` : '';
+  const sourceLabel =
+    sources.length > 0
+      ? `${usingCache ? 'Cached from' : 'Live from'} ${sources.join(' & ')}`
+      : '';
 
   return (
     <div className="app-shell">
@@ -664,29 +746,53 @@ function App() {
 
       <main className="main-content">
         <div className="hero-header">
-          <h1 className="hero-title">
-            {view === 'saved'
-              ? 'Application tracker & saved jobs'
-              : view === 'alerts'
-              ? 'Your job alerts'
-              : 'Find your next engineering and remote role'}
-          </h1>
-          <p className="hero-subtitle">
-            {view === 'saved'
-              ? savedJobs.length === 0
-                ? 'Bookmark roles while browsing to track statuses, applied dates, and private notes locally.'
-                : `${savedJobs.length} tracked ${savedJobs.length === 1 ? 'role' : 'roles'} · ${statusCounts.applied} applied · ${statusCounts.interview} interview · ${statusCounts.offer} offer`
-              : view === 'alerts'
-              ? alerts.length === 0
-                ? 'Create an alert to track new roles that match your target keyword or location.'
-                : `${alerts.filter((a) => a.active).length} active ${
-                    alerts.filter((a) => a.active).length === 1 ? 'alert' : 'alerts'
-                  } checking live listings in this browser.`
-              : loading
-              ? 'Fetching live job listings...'
-              : `${jobs.length} live ${jobs.length === 1 ? 'role' : 'roles'} ready to search by keyword, location, remote status, and job type.`}
-          </p>
+          <div className="hero-header-row">
+            <div>
+              <h1 className="hero-title">
+                {view === 'saved'
+                  ? 'Application tracker & saved jobs'
+                  : view === 'alerts'
+                  ? 'Your job alerts'
+                  : 'Find your next engineering and remote role'}
+              </h1>
+              <p className="hero-subtitle">
+                {view === 'saved'
+                  ? savedJobs.length === 0
+                    ? 'Bookmark roles while browsing to track statuses, applied dates, follow-ups, and private notes locally.'
+                    : `${savedJobs.length} tracked ${savedJobs.length === 1 ? 'role' : 'roles'} · ${statusCounts.applied} applied · ${statusCounts.interview} interview · ${statusCounts.offer} offer${
+                        dueFollowUpsCount > 0
+                          ? ` · ${dueFollowUpsCount} follow-up${dueFollowUpsCount === 1 ? '' : 's'} due`
+                          : ''
+                      }`
+                  : view === 'alerts'
+                  ? alerts.length === 0
+                    ? 'Create an alert to track new roles that match your target keyword or location.'
+                    : `${alerts.filter((a) => a.active).length} active ${
+                        alerts.filter((a) => a.active).length === 1 ? 'alert' : 'alerts'
+                      } checking live listings in this browser.`
+                  : loading
+                  ? 'Fetching live job listings...'
+                  : `${jobs.length} ${usingCache ? 'cached' : 'live'} ${jobs.length === 1 ? 'role' : 'roles'} ready to search, sort, and filter.`}
+              </p>
+            </div>
+            <PWAInstallButton />
+          </div>
         </div>
+
+        {(!isOnline || usingCache) && (
+          <div className="offline-banner" role="status">
+            <span>
+              {!isOnline
+                ? 'You are offline — showing cached listings and locally saved tracker data.'
+                : 'Live job feeds could not be reached — showing your last cached listings.'}
+            </span>
+            {isOnline && (
+              <button type="button" className="btn-text-subtle" onClick={refetch}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
 
         {alertNotice && (
           <div className="alert-banner" role="status">
@@ -737,11 +843,13 @@ function App() {
             location={location}
             remoteOnly={remoteOnly}
             jobType={jobType}
+            sortBy={sortBy}
             availableJobTypes={availableJobTypes}
             onKeywordChange={handleKeywordChange}
             onLocationChange={handleLocationChange}
             onRemoteOnlyChange={handleRemoteOnlyChange}
             onJobTypeChange={handleJobTypeChange}
+            onSortByChange={handleSortByChange}
             onSubmit={handleSearchSubmit}
             onClearAll={handleClearFilters}
             recentSearches={recentSearches}
@@ -798,7 +906,7 @@ function App() {
                   onClick={handleExportBackup}
                 >
                   <DownloadIcon />
-                  <span>Export backup</span>
+                  <span>Export JSON</span>
                 </button>
                 <button
                   type="button"
@@ -806,7 +914,7 @@ function App() {
                   onClick={handleTriggerImport}
                 >
                   <UploadIcon />
-                  <span>Import backup</span>
+                  <span>Import JSON</span>
                 </button>
                 <button
                   type="button"
@@ -931,10 +1039,19 @@ function App() {
                     <button
                       type="button"
                       className="btn-refresh"
+                      onClick={handleExportCsv}
+                      disabled={savedJobs.length === 0}
+                    >
+                      <DownloadIcon />
+                      <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-refresh"
                       onClick={handleExportBackup}
                     >
                       <DownloadIcon />
-                      <span>Export backup</span>
+                      <span>Export JSON</span>
                     </button>
                     <button
                       type="button"
@@ -942,7 +1059,7 @@ function App() {
                       onClick={handleTriggerImport}
                     >
                       <UploadIcon />
-                      <span>Import backup</span>
+                      <span>Import JSON</span>
                     </button>
                   </>
                 )}
@@ -979,7 +1096,7 @@ function App() {
                 </h2>
                 <p className="state-description">
                   {view === 'saved' && !hasActiveFilters
-                    ? 'Click Save on any listing to track its status, applied date, and private notes here.'
+                    ? 'Click Save on any listing to track its status, applied date, follow-up reminder, and private notes here.'
                     : 'Try broadening your filters or set a job alert to watch for new matches.'}
                 </p>
                 <div className="state-panel-actions">
@@ -990,7 +1107,7 @@ function App() {
                         className="btn-secondary-action"
                         onClick={handleTriggerImport}
                       >
-                        Import backup
+                        Import JSON
                       </button>
                       <button
                         type="button"
@@ -1067,6 +1184,9 @@ function App() {
           <div className="footer-actions">
             <span>Live listings from Arbeitnow and Remotive</span>
             <span className="meta-dot" aria-hidden="true">·</span>
+            <button type="button" className="footer-link-btn" onClick={handleExportCsv}>
+              Export CSV
+            </button>
             <button type="button" className="footer-link-btn" onClick={handleExportBackup}>
               Export JSON
             </button>

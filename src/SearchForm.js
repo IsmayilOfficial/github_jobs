@@ -32,11 +32,13 @@ export default function SearchForm({
   location,
   remoteOnly,
   jobType,
+  sortBy,
   availableJobTypes,
   onKeywordChange,
   onLocationChange,
   onRemoteOnlyChange,
   onJobTypeChange,
+  onSortByChange,
   onSubmit,
   onClearAll,
   recentSearches,
@@ -113,7 +115,7 @@ export default function SearchForm({
         </div>
       </form>
 
-      <div className="filter-bar" aria-label="Job filters">
+      <div className="filter-bar" aria-label="Job filters and sorting">
         <button
           type="button"
           className={`filter-toggle-btn${remoteOnly ? ' is-active' : ''}`}
@@ -140,6 +142,23 @@ export default function SearchForm({
                 {typeOption}
               </option>
             ))}
+          </select>
+        </div>
+
+        <div className="filter-select-wrap">
+          <label htmlFor="job-sort-select" className="filter-select-label">
+            Sort
+          </label>
+          <select
+            id="job-sort-select"
+            className="filter-select"
+            value={sortBy}
+            onChange={(e) => onSortByChange(e.target.value)}
+            aria-label="Sort jobs"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="company">Company (A–Z)</option>
           </select>
         </div>
 

@@ -10,6 +10,38 @@ const ACTIONS = {
 
 const ARBEITNOW_URL = 'https://www.arbeitnow.com/api/job-board-api';
 const REMOTIVE_URL = 'https://remotive.com/api/remote-jobs';
+const FEED_CACHE_KEY = 'github_jobs_cached_feed_v1';
+
+function readCachedFeed() {
+  try {
+    const raw = window.localStorage.getItem(FEED_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.jobs) || parsed.jobs.length === 0) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedFeed(jobs, sources) {
+  try {
+    // Store a compact snapshot so localStorage stays well under quota
+    const compactJobs = jobs.slice(0, 200);
+    window.localStorage.setItem(
+      FEED_CACHE_KEY,
+      JSON.stringify({
+        jobs: compactJobs,
+        sources,
+        cachedAt: Date.now(),
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function normalizeArbeitnowJob(item) {
   const { excerpt, blocks } = extractTextBlocks(item.description);
@@ -70,6 +102,8 @@ function reducer(state, action) {
         error: null,
         jobs: action.payload.jobs,
         sources: action.payload.sources,
+        usingCache: Boolean(action.payload.usingCache),
+        lastFetchedAt: action.payload.lastFetchedAt || Date.now(),
       };
     case ACTIONS.ERROR:
       return {
@@ -77,6 +111,8 @@ function reducer(state, action) {
         error: action.payload.error,
         jobs: [],
         sources: [],
+        usingCache: false,
+        lastFetchedAt: null,
       };
     default:
       return state;
@@ -89,6 +125,8 @@ export default function useFetchJobs() {
     loading: true,
     error: null,
     sources: [],
+    usingCache: false,
+    lastFetchedAt: null,
   });
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -139,6 +177,20 @@ export default function useFetchJobs() {
           (remotiveRes.status === 'rejected' && axios.isCancel(remotiveRes.reason));
         if (wasCanceled) return;
 
+        const cached = readCachedFeed();
+        if (cached) {
+          dispatch({
+            type: ACTIONS.GET_DATA,
+            payload: {
+              jobs: cached.jobs,
+              sources: cached.sources || [],
+              usingCache: true,
+              lastFetchedAt: cached.cachedAt || null,
+            },
+          });
+          return;
+        }
+
         dispatch({
           type: ACTIONS.ERROR,
           payload: { error: 'Could not reach the live job feeds right now. Please try again.' },
@@ -146,7 +198,6 @@ export default function useFetchJobs() {
         return;
       }
 
-      // Sort newest first while keeping unique IDs
       const seen = new Set();
       const deduped = combined
         .filter((job) => {
@@ -156,9 +207,16 @@ export default function useFetchJobs() {
         })
         .sort((a, b) => b.createdAt - a.createdAt);
 
+      writeCachedFeed(deduped, activeSources);
+
       dispatch({
         type: ACTIONS.GET_DATA,
-        payload: { jobs: deduped, sources: activeSources },
+        payload: {
+          jobs: deduped,
+          sources: activeSources,
+          usingCache: false,
+          lastFetchedAt: Date.now(),
+        },
       });
     });
 
