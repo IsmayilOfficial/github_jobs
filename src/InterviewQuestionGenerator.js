@@ -5,7 +5,11 @@ import {
   getCategoryLabel,
 } from './interviewQuestionUtils';
 
-export default function InterviewQuestionGenerator({ profile }) {
+export default function InterviewQuestionGenerator({
+  profile,
+  interviewPrep,
+  onChangeInterviewPrep,
+}) {
   const profileHeadline = (profile && profile.headline) || '';
   const profileSkills = (profile && profile.skillsText) || '';
 
@@ -13,8 +17,22 @@ export default function InterviewQuestionGenerator({ profile }) {
   const [category, setCategory] = useState('all');
   const [seed, setSeed] = useState(0);
   const [expandedIds, setExpandedIds] = useState({});
-  const [practicedIds, setPracticedIds] = useState({});
+  const [openNotesIds, setOpenNotesIds] = useState({});
+  const [localPracticed, setLocalPracticed] = useState([]);
+  const [localNotes, setLocalNotes] = useState({});
   const [copied, setCopied] = useState(false);
+
+  const isControlled = Boolean(onChangeInterviewPrep);
+  const practicedList = isControlled
+    ? Array.isArray(interviewPrep && interviewPrep.practicedIds)
+      ? interviewPrep.practicedIds
+      : []
+    : localPracticed;
+  const notesById = isControlled
+    ? (interviewPrep && interviewPrep.notesById) || {}
+    : localNotes;
+
+  const practicedSet = useMemo(() => new Set(practicedList), [practicedList]);
 
   // Sync role input softly when profile headline changes while override matches previous or is blank
   useEffect(() => {
@@ -38,26 +56,65 @@ export default function InterviewQuestionGenerator({ profile }) {
     [effectiveRole, profileSkills, category, seed]
   );
 
-  const practicedCount = useMemo(
-    () => questions.filter((q) => Boolean(practicedIds[q.id])).length,
-    [questions, practicedIds]
+  const practicedInViewCount = useMemo(
+    () => questions.filter((q) => practicedSet.has(q.id)).length,
+    [questions, practicedSet]
   );
+  const totalPracticedCount = practicedList.length;
+  const totalNotesCount = Object.values(notesById).filter(
+    (val) => typeof val === 'string' && val.trim().length > 0
+  ).length;
 
   const toggleHint = (id) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const toggleNotes = (id) => {
+    setOpenNotesIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const togglePracticed = (id) => {
-    setPracticedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    const nextList = practicedSet.has(id)
+      ? practicedList.filter((item) => item !== id)
+      : [...practicedList, id];
+
+    if (isControlled) {
+      onChangeInterviewPrep({
+        practicedIds: nextList,
+        notesById,
+      });
+    } else {
+      setLocalPracticed(nextList);
+    }
+  };
+
+  const handleNoteChange = (id, text) => {
+    const nextNotes = { ...notesById };
+    if (text.trim()) {
+      nextNotes[id] = text;
+    } else {
+      delete nextNotes[id];
+    }
+
+    if (isControlled) {
+      onChangeInterviewPrep({
+        practicedIds: practicedList,
+        notesById: nextNotes,
+      });
+    } else {
+      setLocalNotes(nextNotes);
+    }
   };
 
   const handleCopyAll = () => {
     if (questions.length === 0) return;
     const text = questions
-      .map(
-        (item, idx) =>
-          `${idx + 1}. [${getCategoryLabel(item.category)} · ${item.topic}] ${item.question}`
-      )
+      .map((item, idx) => {
+        const note = notesById[item.id] && notesById[item.id].trim();
+        return `${idx + 1}. [${getCategoryLabel(item.category)} · ${item.topic}] ${item.question}${
+          note ? `\n   Answer notes: ${note}` : ''
+        }`;
+      })
       .join('\n\n');
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -76,7 +133,7 @@ export default function InterviewQuestionGenerator({ profile }) {
             Cat-tech interview prep
           </h2>
           <p className="salary-chart-subtitle">
-            Common cat-tech interview questions tailored to your target role and profile skills.
+            Common cat-tech interview questions tailored to your role and skills — progress and answer notes save automatically.
           </p>
         </div>
 
@@ -139,7 +196,9 @@ export default function InterviewQuestionGenerator({ profile }) {
             : `Showing questions for ${effectiveRole} — add skills above for custom prompts`}
         </span>
         <span className="interview-progress-text">
-          {practicedCount} of {questions.length} practiced
+          {practicedInViewCount} of {questions.length} shown practiced
+          {totalPracticedCount > 0 ? ` · ${totalPracticedCount} total` : ''}
+          {totalNotesCount > 0 ? ` · ${totalNotesCount} ${totalNotesCount === 1 ? 'note' : 'notes'} saved` : ''}
         </span>
       </div>
 
@@ -153,7 +212,10 @@ export default function InterviewQuestionGenerator({ profile }) {
         <ol className="interview-list">
           {questions.map((item) => {
             const isExpanded = Boolean(expandedIds[item.id]);
-            const isPracticed = Boolean(practicedIds[item.id]);
+            const isPracticed = practicedSet.has(item.id);
+            const noteText = notesById[item.id] || '';
+            const hasNote = Boolean(noteText.trim());
+            const isNotesOpen = Boolean(openNotesIds[item.id]);
 
             return (
               <li
@@ -165,6 +227,12 @@ export default function InterviewQuestionGenerator({ profile }) {
                     <span>{getCategoryLabel(item.category)}</span>
                     <span className="meta-dot" aria-hidden="true">·</span>
                     <span>{item.topic}</span>
+                    {hasNote && (
+                      <>
+                        <span className="meta-dot" aria-hidden="true">·</span>
+                        <span className="tracker-letter-badge">Notes saved</span>
+                      </>
+                    )}
                   </div>
                   <div className="interview-item-actions">
                     <button
@@ -174,6 +242,14 @@ export default function InterviewQuestionGenerator({ profile }) {
                       aria-expanded={isExpanded}
                     >
                       {isExpanded ? 'Hide tip' : 'Show tip'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-text-link"
+                      onClick={() => toggleNotes(item.id)}
+                      aria-expanded={isNotesOpen}
+                    >
+                      {isNotesOpen ? 'Hide notes' : hasNote ? 'Edit notes' : 'Add notes'}
                     </button>
                     <button
                       type="button"
@@ -192,6 +268,22 @@ export default function InterviewQuestionGenerator({ profile }) {
                   <p className="interview-tip-text">
                     <strong>What interviewers look for:</strong> {item.tip}
                   </p>
+                )}
+
+                {isNotesOpen && (
+                  <div className="interview-notes-wrap">
+                    <label htmlFor={`interview-note-${item.id}`} className="tracker-label">
+                      Your answer notes (saved locally &amp; included in JSON backups)
+                    </label>
+                    <textarea
+                      id={`interview-note-${item.id}`}
+                      className="tracker-notes-input"
+                      rows={3}
+                      value={noteText}
+                      onChange={(e) => handleNoteChange(item.id, e.target.value)}
+                      placeholder="Jot down your STAR example, architecture trade-offs, metrics, or follow-up questions..."
+                    />
+                  </div>
                 )}
               </li>
             );

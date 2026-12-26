@@ -478,6 +478,7 @@ export function buildBackupPayload({
   profile = null,
   savedJobs = [],
   generatedCoverLetters = [],
+  interviewPrep = null,
   alerts = [],
   recentSearches = [],
   hiddenJobIds = [],
@@ -487,13 +488,15 @@ export function buildBackupPayload({
 } = {}) {
   const safeSavedJobs = Array.isArray(savedJobs) ? savedJobs : [];
   const coverLetters = collectCoverLettersForBackup(safeSavedJobs, generatedCoverLetters);
+  const safeInterviewPrep = normalizeInterviewPrep(interviewPrep);
 
   return {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     profile: profile && typeof profile === 'object' ? profile : null,
     savedJobs: safeSavedJobs,
     coverLetters,
+    interviewPrep: safeInterviewPrep,
     alerts: Array.isArray(alerts) ? alerts : [],
     recentSearches: Array.isArray(recentSearches) ? recentSearches : [],
     hiddenJobIds: Array.isArray(hiddenJobIds) ? hiddenJobIds : [],
@@ -502,10 +505,40 @@ export function buildBackupPayload({
       density,
       savedLayout,
     },
-    // Top-level copies kept for backward compatibility with v1/v2 backup imports
+    // Top-level copies kept for backward compatibility with v1/v2/v3 backup imports
     theme,
     density,
     savedLayout,
+  };
+}
+
+export function normalizeInterviewPrep(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { practicedIds: [], notesById: {} };
+  }
+  const practicedSet = new Set();
+  if (Array.isArray(raw.practicedIds)) {
+    raw.practicedIds.forEach((id) => {
+      if (typeof id === 'string' && id.trim()) practicedSet.add(id.trim());
+    });
+  } else if (raw.practicedIds && typeof raw.practicedIds === 'object') {
+    Object.entries(raw.practicedIds).forEach(([id, active]) => {
+      if (active && id.trim()) practicedSet.add(id.trim());
+    });
+  }
+
+  const notesById = {};
+  if (raw.notesById && typeof raw.notesById === 'object' && !Array.isArray(raw.notesById)) {
+    Object.entries(raw.notesById).forEach(([id, text]) => {
+      if (typeof text === 'string' && text.trim()) {
+        notesById[id] = text;
+      }
+    });
+  }
+
+  return {
+    practicedIds: Array.from(practicedSet),
+    notesById,
   };
 }
 
@@ -539,6 +572,9 @@ export function parseAndValidateBackup(rawText) {
 
   const hasValidSaved = Array.isArray(parsed.savedJobs);
   const hasValidCoverLetters = Array.isArray(parsed.coverLetters);
+  const hasValidInterviewPrep = Boolean(
+    parsed.interviewPrep && typeof parsed.interviewPrep === 'object' && !Array.isArray(parsed.interviewPrep)
+  );
   const hasValidAlerts = Array.isArray(parsed.alerts);
   const hasValidRecent = Array.isArray(parsed.recentSearches);
   const hasValidHidden = Array.isArray(parsed.hiddenJobIds);
@@ -547,6 +583,7 @@ export function parseAndValidateBackup(rawText) {
   if (
     !hasValidSaved &&
     !hasValidCoverLetters &&
+    !hasValidInterviewPrep &&
     !hasValidAlerts &&
     !hasValidRecent &&
     !hasValidHidden &&
@@ -571,6 +608,10 @@ export function parseAndValidateBackup(rawText) {
           item.content.trim().length > 0
       )
     : [];
+
+  const normalizedInterviewPrep = hasValidInterviewPrep
+    ? normalizeInterviewPrep(parsed.interviewPrep)
+    : { practicedIds: [], notesById: {} };
 
   const validAlerts = hasValidAlerts
     ? parsed.alerts.filter((item) => item && typeof item === 'object' && typeof item.id === 'string')
@@ -598,12 +639,14 @@ export function parseAndValidateBackup(rawText) {
       hasValidProfile,
       hasValidSaved,
       hasValidCoverLetters,
+      hasValidInterviewPrep,
       hasValidAlerts,
       hasValidRecent,
       hasValidHidden,
       profile: hasValidProfile ? parsed.profile : null,
       savedJobs: validSavedJobs,
       coverLetters: validCoverLetters,
+      interviewPrep: normalizedInterviewPrep,
       alerts: validAlerts,
       recentSearches: validRecent,
       hiddenJobIds: validHidden,
@@ -621,10 +664,77 @@ export function parseAndValidateBackup(rawText) {
       savedJobsCount: validSavedJobs.length,
       notesCount,
       coverLettersCount: combinedCoverLetters.length,
+      interviewPracticedCount: normalizedInterviewPrep.practicedIds.length,
+      interviewNotesCount: Object.keys(normalizedInterviewPrep.notesById).length,
       alertsCount: validAlerts.length,
       recentSearchesCount: validRecent.length,
       hiddenJobsCount: validHidden.length,
     },
   };
+}
+
+function escapeIcsText(value) {
+  return String(value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function toIcsDate(dateStr) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  if (!match) return '';
+  return `${match[1]}${match[2]}${match[3]}`;
+}
+
+function nextIcsDate(dateStr) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  if (!match) return '';
+  const d = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}${m}${day}`;
+}
+
+export function buildFollowUpIcs(jobs) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//GitHub Jobs//Application Tracker//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+  ];
+
+  let eventCount = 0;
+  (Array.isArray(jobs) ? jobs : []).forEach((job) => {
+    if (!job || !job.followUpDate) return;
+    const dtStart = toIcsDate(job.followUpDate);
+    const dtEnd = nextIcsDate(job.followUpDate);
+    if (!dtStart || !dtEnd) return;
+
+    eventCount += 1;
+    const uid = `${String(job.id || eventCount).replace(/[^a-zA-Z0-9-]/g, '')}-followup@github-jobs.local`;
+    const summary = `Follow up: ${job.title || 'Job application'}${job.company ? ` at ${job.company}` : ''}`;
+    const descParts = [`Status: ${getStatusLabel(job.status || 'saved')}`];
+    if (job.notes && job.notes.trim()) descParts.push(`Notes: ${job.notes.trim()}`);
+    if (job.url && isSafeHttpUrl(job.url)) descParts.push(`Listing: ${job.url}`);
+
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${dtStart}`,
+      `DTEND;VALUE=DATE:${dtEnd}`,
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
+      'END:VEVENT'
+    );
+  });
+
+  if (eventCount === 0) return '';
+  lines.push('END:VCALENDAR', '');
+  return lines.join('\r\n');
 }
 

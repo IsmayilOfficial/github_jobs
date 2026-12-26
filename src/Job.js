@@ -137,6 +137,8 @@ export default function Job({
   onUpdateTracking,
   onEditJob,
   onDraftCoverLetter,
+  onOpenDetails,
+  onExportCalendar,
 }) {
   const [expanded, setExpanded] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -418,15 +420,26 @@ export default function Job({
             {job.coverLetter && (
               <span className="tracker-letter-badge">Cover letter saved</span>
             )}
-            {onEditJob && (
-              <button
-                type="button"
-                className="btn-text-link"
-                onClick={() => onEditJob(job)}
-              >
-                Edit details
-              </button>
-            )}
+            <div className="tracker-meta-btns">
+              {followUpDateValue && onExportCalendar && (
+                <button
+                  type="button"
+                  className="btn-text-link"
+                  onClick={() => onExportCalendar(job)}
+                >
+                  Add to calendar (.ics)
+                </button>
+              )}
+              {onEditJob && (
+                <button
+                  type="button"
+                  className="btn-text-link"
+                  onClick={() => onEditJob(job)}
+                >
+                  Edit details
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -470,10 +483,16 @@ export default function Job({
           <button
             type="button"
             className="btn-secondary-action"
-            onClick={() => setExpanded((prev) => !prev)}
-            aria-expanded={expanded}
+            onClick={() => {
+              if (onOpenDetails) {
+                onOpenDetails(job);
+              } else {
+                setExpanded((prev) => !prev);
+              }
+            }}
+            aria-expanded={onOpenDetails ? undefined : expanded}
           >
-            {expanded ? 'Hide details' : 'View details'}
+            {onOpenDetails ? 'View details' : expanded ? 'Hide details' : 'View details'}
           </button>
 
           <button

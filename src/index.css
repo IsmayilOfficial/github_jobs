@@ -3704,6 +3704,196 @@ body {
   margin-bottom: 6px;
 }
 
+.tracker-meta-btns {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.status-filter-due:not(.is-active) {
+  color: var(--saved-color);
+}
+
+.interview-notes-wrap {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Slide-over Job Detail Drawer */
+.drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background-color: var(--modal-overlay);
+  display: flex;
+  justify-content: flex-end;
+  animation: fadeIn 150ms var(--ease-smooth);
+}
+
+.job-drawer {
+  width: min(640px, 100vw);
+  height: 100vh;
+  background-color: var(--bg-surface);
+  border-left: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  animation: drawerSlideIn 220ms var(--ease-smooth);
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.drawer-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  margin: 0 0 3px;
+}
+
+.drawer-body {
+  padding: 20px 24px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drawer-match-note {
+  font-size: 13px;
+  color: var(--accent-text);
+  background-color: var(--accent-tint);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+}
+
+.drawer-notes-box {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: 12px 14px;
+}
+
+.drawer-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.drawer-description {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.drawer-footer-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drawer-apply-btn {
+  height: 38px;
+  padding: 0 18px;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.drawer-apply-btn:hover {
+  color: #ffffff;
+  text-decoration: none;
+}
+
+/* Keyboard Shortcuts Modal */
+.shortcuts-modal {
+  max-width: 440px;
+}
+
+.shortcuts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.shortcuts-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.shortcuts-desc {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.shortcut-kbd {
+  display: inline-block;
+  padding: 3px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .drawer-header,
+  .drawer-body,
+  .drawer-footer {
+    padding: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .job-card,
   .nav-tab,

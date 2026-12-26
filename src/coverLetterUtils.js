@@ -167,21 +167,27 @@ export function draftCoverLetter({ profile, job, tone = 'professional', customNo
     signOffLines.push('Sincerely,', '', fullName);
   }
 
+  const articleForHeadline = headline
+    ? /^[aeiou]/i.test(headline)
+      ? `an ${headline}`
+      : `a ${headline}`
+    : '';
+
   const openingByTone = {
     professional: `I am writing to express my interest in the ${roleTitle} position at ${companyName}.${
-      headline ? ` As a ${headline}, I bring hands-on experience delivering reliable, user-focused work that aligns with your team's needs.` : ''
+      articleForHeadline ? ` As ${articleForHeadline}, I bring hands-on experience delivering reliable, user-focused work that aligns with your team's needs.` : ''
     }`,
     enthusiastic: `I was excited to come across the ${roleTitle} opportunity at ${companyName}${
       workContext ? ` (${workContext})` : ''
-    }!${headline ? ` As a ${headline}, I would love to bring my energy and experience to help your team succeed.` : ' I would love the chance to contribute my skills to what your team is building.'}`,
+    }!${articleForHeadline ? ` As ${articleForHeadline}, I would love to bring my energy and experience to help your team succeed.` : ' I would love the chance to contribute my skills to what your team is building.'}`,
     concise: `I'm applying for the ${roleTitle} role at ${companyName}.${
-      headline ? ` I'm a ${headline} focused on shipping practical, high-impact work.` : ''
+      articleForHeadline ? ` I'm ${articleForHeadline} focused on shipping practical, high-impact work.` : ''
     }`,
     'casual-cat': `Hi ${companyName} team — I spotted your ${roleTitle} opening${
       workContext ? ` (${workContext})` : ''
     } and immediately perked up my ears.${
-      headline
-        ? ` As a ${headline}, I always land on my feet when it comes to shipping solid work and keeping projects humming.`
+      articleForHeadline
+        ? ` As ${articleForHeadline}, I always land on my feet when it comes to shipping solid work and keeping projects humming.`
         : ' I love chasing down tricky problems and always land on my feet.'
     }`,
   };

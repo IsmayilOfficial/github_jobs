@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { collectCoverLettersForBackup, parseAndValidateBackup, hasSavedProfileContent } from './jobUtils';
+import { collectCoverLettersForBackup, parseAndValidateBackup, hasSavedProfileContent, normalizeInterviewPrep } from './jobUtils';
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -14,6 +14,7 @@ export default function BackupSection({
   profile,
   savedJobs,
   generatedCoverLetters,
+  interviewPrep,
   onExportBackup,
   onRestoreBackup,
 }) {
@@ -35,6 +36,14 @@ export default function BackupSection({
     () => collectCoverLettersForBackup(savedJobs, generatedCoverLetters).length,
     [savedJobs, generatedCoverLetters]
   );
+
+  const prepSummary = useMemo(() => {
+    const normalized = normalizeInterviewPrep(interviewPrep);
+    return {
+      practiced: normalized.practicedIds.length,
+      notes: Object.keys(normalized.notesById).length,
+    };
+  }, [interviewPrep]);
 
   const trackedJobsCount = Array.isArray(savedJobs) ? savedJobs.length : 0;
   const profileSaved = hasSavedProfileContent(profile);
@@ -115,7 +124,8 @@ export default function BackupSection({
           <p className="salary-chart-subtitle">
             {profileSaved ? 'Profile saved' : 'Profile empty'} · {trackedJobsCount} tracked{' '}
             {trackedJobsCount === 1 ? 'job' : 'jobs'} ({currentNotesCount} with notes) ·{' '}
-            {backupLetterCount} cover {backupLetterCount === 1 ? 'letter' : 'letters'}
+            {backupLetterCount} cover {backupLetterCount === 1 ? 'letter' : 'letters'} ·{' '}
+            {prepSummary.practiced} practiced ({prepSummary.notes} prep {prepSummary.notes === 1 ? 'note' : 'notes'})
           </p>
         </div>
 
@@ -246,6 +256,17 @@ export default function BackupSection({
                   Cover letters:{' '}
                   <strong>{pendingBackup.summary.coverLettersCount}</strong>
                 </span>
+                {(pendingBackup.summary.interviewPracticedCount > 0 || pendingBackup.summary.interviewNotesCount > 0) && (
+                  <>
+                    <span className="meta-dot" aria-hidden="true">·</span>
+                    <span>
+                      Prep:{' '}
+                      <strong>
+                        {pendingBackup.summary.interviewPracticedCount} practiced / {pendingBackup.summary.interviewNotesCount} notes
+                      </strong>
+                    </span>
+                  </>
+                )}
                 {pendingBackup.summary.alertsCount > 0 && (
                   <>
                     <span className="meta-dot" aria-hidden="true">·</span>

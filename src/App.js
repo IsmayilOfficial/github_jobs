@@ -11,6 +11,8 @@ import SalaryDistributionChart from './SalaryDistributionChart';
 import InsightsView from './InsightsView';
 import SavedKanbanBoard from './SavedKanbanBoard';
 import ProfileBuilder from './ProfileBuilder';
+import JobDetailDrawer from './JobDetailDrawer';
+import KeyboardShortcutsModal from './KeyboardShortcutsModal';
 import { computeJobMatch } from './coverLetterUtils';
 import {
   JOB_STATUSES,
@@ -18,6 +20,8 @@ import {
   getFollowUpState,
   buildSavedJobsCsv,
   buildBackupPayload,
+  buildFollowUpIcs,
+  normalizeInterviewPrep,
   hasSavedProfileContent,
   parseAndValidateBackup,
   matchesMinSalary,
@@ -59,6 +63,7 @@ function getInitialTheme() {
 const VALID_VIEWS = new Set(['all', 'saved', 'alerts', 'insights', 'profile']);
 const VALID_POSTED = new Set(['24h', '7d', '30d']);
 const VALID_SORTS = new Set(['newest', 'oldest', 'salary-desc', 'match-desc', 'company']);
+const VALID_MATCH = new Set(['25', '50', '75']);
 
 function getInitialStateFromUrl() {
   const defaults = {
@@ -68,6 +73,8 @@ function getInitialStateFromUrl() {
     jobType: '',
     postedWithin: '',
     minSalary: '',
+    sourceFilter: '',
+    minMatch: '',
     sortBy: 'newest',
     view: 'all',
   };
@@ -75,6 +82,7 @@ function getInitialStateFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const posted = params.get('posted') || '';
     const sort = params.get('sort') || '';
+    const match = params.get('match') || '';
     const viewParam = params.get('view') || '';
 
     return {
@@ -84,6 +92,8 @@ function getInitialStateFromUrl() {
       jobType: params.get('type') || '',
       postedWithin: VALID_POSTED.has(posted) ? posted : '',
       minSalary: params.get('salary') || '',
+      sourceFilter: params.get('source') || '',
+      minMatch: VALID_MATCH.has(match) ? match : '',
       sortBy: VALID_SORTS.has(sort) ? sort : 'newest',
       view: VALID_VIEWS.has(viewParam) ? viewParam : 'all',
     };
@@ -294,13 +304,17 @@ function App() {
   const [jobType, setJobType] = useState(initialUrlState.jobType);
   const [postedWithin, setPostedWithin] = useState(initialUrlState.postedWithin);
   const [minSalary, setMinSalary] = useState(initialUrlState.minSalary);
+  const [sourceFilter, setSourceFilter] = useState(initialUrlState.sourceFilter);
+  const [minMatch, setMinMatch] = useState(initialUrlState.minMatch);
   const [sortBy, setSortBy] = useState(initialUrlState.sortBy);
   const [showHidden, setShowHidden] = useState(false);
-  const [view, setView] = useState(initialUrlState.view); // 'all' | 'saved' | 'alerts' | 'insights'
+  const [view, setView] = useState(initialUrlState.view); // 'all' | 'saved' | 'alerts' | 'insights' | 'profile'
   const [savedStatusFilter, setSavedStatusFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [addJobModalOpen, setAddJobModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [selectedDetailJob, setSelectedDetailJob] = useState(null);
   const [editingJob, setEditingJob] = useState(null);
   const [coverLetterTargetJobId, setCoverLetterTargetJobId] = useState('');
   const [alertNotice, setAlertNotice] = useState(null);
@@ -318,6 +332,10 @@ function App() {
     'github_jobs_cover_letters_v1',
     []
   );
+  const [interviewPrep, setInterviewPrep] = useLocalStorage('github_jobs_interview_prep_v1', {
+    practicedIds: [],
+    notesById: {},
+  });
   const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
 
   const fileInputRef = useRef(null);
@@ -335,6 +353,8 @@ function App() {
       if (jobType) params.set('type', jobType);
       if (postedWithin) params.set('posted', postedWithin);
       if (minSalary) params.set('salary', minSalary);
+      if (sourceFilter) params.set('source', sourceFilter);
+      if (minMatch) params.set('match', minMatch);
       if (sortBy && sortBy !== 'newest') params.set('sort', sortBy);
       if (view && view !== 'all') params.set('view', view);
 
@@ -344,7 +364,48 @@ function App() {
     } catch {
       // Ignore history API restrictions
     }
-  }, [keyword, location, remoteOnly, jobType, postedWithin, minSalary, sortBy, view]);
+  }, [keyword, location, remoteOnly, jobType, postedWithin, minSalary, sourceFilter, minMatch, sortBy, view]);
+
+  // Global keyboard shortcuts when outside form inputs
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      const tag = target && target.tagName ? target.tagName.toUpperCase() : '';
+      const isEditable =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target && target.isContentEditable);
+      if (isEditable) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        if (view === 'alerts' || view === 'insights' || view === 'profile') {
+          setView('all');
+        }
+        setTimeout(() => {
+          const input = document.getElementById('job-keyword-input');
+          if (input) input.focus();
+        }, 20);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (e.key === '1') {
+        setView('all');
+      } else if (e.key === '2') {
+        setView('saved');
+      } else if (e.key === '3') {
+        setView('alerts');
+      } else if (e.key === '4') {
+        setView('insights');
+      } else if (e.key === '5') {
+        setView('profile');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [view]);
 
   // Keep <html data-theme> and native control color-scheme synced
   useEffect(() => {
@@ -376,6 +437,21 @@ function App() {
     });
     return Array.from(found).sort((a, b) => a.localeCompare(b));
   }, [jobs, savedJobs]);
+
+  const availableSources = useMemo(() => {
+    const found = new Set();
+    [...jobs, ...savedJobs].forEach((job) => {
+      if (job && job.source && String(job.source).trim()) {
+        found.add(String(job.source).trim());
+      }
+    });
+    return Array.from(found).sort((a, b) => a.localeCompare(b));
+  }, [jobs, savedJobs]);
+
+  const followUpJobsCount = useMemo(
+    () => savedJobs.filter((job) => Boolean(job && job.followUpDate)).length,
+    [savedJobs]
+  );
 
   const statusCounts = useMemo(() => {
     const counts = { all: savedJobs.length, saved: 0, applied: 0, interview: 0, offer: 0, rejected: 0 };
@@ -671,11 +747,52 @@ function App() {
     [setGeneratedCoverLetters]
   );
 
+  const handleExportCalendar = (singleJob = null) => {
+    const targetJobs = singleJob
+      ? [singleJob]
+      : savedJobs.filter((job) => Boolean(job && job.followUpDate));
+    const ics = buildFollowUpIcs(targetJobs);
+    if (!ics) {
+      setBackupNotice({
+        tone: 'error',
+        message: 'Add a follow-up reminder date to at least one tracked job before exporting a calendar file.',
+      });
+      return;
+    }
+
+    try {
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = singleJob
+        ? `follow-up-${String(singleJob.company || 'job').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${singleJob.followUpDate}.ics`
+        : `github-jobs-follow-ups-${getTodayDateString()}.ics`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setBackupNotice({
+        tone: 'success',
+        message: singleJob
+          ? `Exported calendar reminder for "${singleJob.title}" (${singleJob.followUpDate}).`
+          : `Exported ${targetJobs.length} follow-up ${targetJobs.length === 1 ? 'reminder' : 'reminders'} to .ics calendar file.`,
+      });
+    } catch {
+      setBackupNotice({
+        tone: 'error',
+        message: 'Could not export the calendar file. Please try again.',
+      });
+    }
+  };
+
   const handleExportBackup = () => {
     const payload = buildBackupPayload({
       profile,
       savedJobs,
       generatedCoverLetters,
+      interviewPrep,
       alerts,
       recentSearches,
       hiddenJobIds,
@@ -706,6 +823,11 @@ function App() {
       parts.push(
         `${payload.coverLetters.length} cover ${payload.coverLetters.length === 1 ? 'letter' : 'letters'}`
       );
+      const practicedCount = payload.interviewPrep.practicedIds.length;
+      const prepNotesCount = Object.keys(payload.interviewPrep.notesById).length;
+      if (practicedCount > 0 || prepNotesCount > 0) {
+        parts.push(`${practicedCount} practiced Qs (${prepNotesCount} notes)`);
+      }
       if (payload.alerts.length > 0) {
         parts.push(`${payload.alerts.length} ${payload.alerts.length === 1 ? 'alert' : 'alerts'}`);
       }
@@ -918,6 +1040,18 @@ function App() {
         setProfile(data.profile);
       }
 
+      if (data.hasValidInterviewPrep) {
+        const incomingPrep = normalizeInterviewPrep(data.interviewPrep);
+        setInterviewPrep((prev) => {
+          if (isReplace) return incomingPrep;
+          const existing = normalizeInterviewPrep(prev);
+          return {
+            practicedIds: Array.from(new Set([...existing.practicedIds, ...incomingPrep.practicedIds])),
+            notesById: { ...existing.notesById, ...incomingPrep.notesById },
+          };
+        });
+      }
+
       const summaryParts = [];
       if (data.hasValidProfile) summaryParts.push('profile');
       if (data.hasValidSaved) {
@@ -929,6 +1063,13 @@ function App() {
       }
       if (data.coverLetters.length > 0) {
         summaryParts.push(`${data.coverLetters.length} cover ${data.coverLetters.length === 1 ? 'letter' : 'letters'}`);
+      }
+      if (data.hasValidInterviewPrep) {
+        const pCount = data.interviewPrep.practicedIds.length;
+        const nCount = Object.keys(data.interviewPrep.notesById).length;
+        if (pCount > 0 || nCount > 0) {
+          summaryParts.push(`${pCount} practiced Qs (${nCount} notes)`);
+        }
       }
       if (data.alerts.length > 0) {
         summaryParts.push(`${data.alerts.length} ${data.alerts.length === 1 ? 'alert' : 'alerts'}`);
@@ -942,6 +1083,7 @@ function App() {
     [
       setSavedJobs,
       setGeneratedCoverLetters,
+      setInterviewPrep,
       setAlerts,
       setRecentSearches,
       setHiddenJobIds,
@@ -1077,6 +1219,16 @@ function App() {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const handleSourceFilterChange = (value) => {
+    setSourceFilter(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const handleMinMatchChange = (value) => {
+    setMinMatch(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleSortByChange = (value) => {
     setSortBy(value);
     setVisibleCount(PAGE_SIZE);
@@ -1089,6 +1241,8 @@ function App() {
     setJobType('');
     setPostedWithin('');
     setMinSalary('');
+    setSourceFilter('');
+    setMinMatch('');
     setSavedStatusFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
@@ -1117,6 +1271,8 @@ function App() {
     setJobType('');
     setPostedWithin('');
     setMinSalary('');
+    setSourceFilter('');
+    setMinMatch('');
     setSortBy('newest');
     setSavedStatusFilter('all');
     setShowHidden(false);
@@ -1139,13 +1295,26 @@ function App() {
   }, [activeSourceList, profile, hasProfileMatchInput]);
 
   const filteredJobs = useMemo(() => {
+    const matchThreshold = minMatch ? Number(minMatch) : 0;
     const matched = activeSourceList.filter((job) => {
       if (view === 'all' && !showHidden && hiddenSet.has(job.id)) {
         return false;
       }
       if (view === 'saved' && savedStatusFilter !== 'all') {
-        const jobStatus = job.status || 'saved';
-        if (jobStatus !== savedStatusFilter) return false;
+        if (savedStatusFilter === 'due') {
+          const fu = getFollowUpState(job.followUpDate, job.status || 'saved');
+          if (fu !== 'overdue' && fu !== 'today') return false;
+        } else {
+          const jobStatus = job.status || 'saved';
+          if (jobStatus !== savedStatusFilter) return false;
+        }
+      }
+      if (sourceFilter && String(job.source || '').trim().toLowerCase() !== sourceFilter.toLowerCase()) {
+        return false;
+      }
+      if (matchThreshold > 0) {
+        const entry = matchById.get(job.id);
+        if (!entry || entry.score < matchThreshold) return false;
       }
       return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType, postedWithin, minSalary);
     });
@@ -1156,6 +1325,8 @@ function App() {
     showHidden,
     hiddenSet,
     savedStatusFilter,
+    sourceFilter,
+    minMatch,
     keyword,
     location,
     remoteOnly,
@@ -1175,6 +1346,8 @@ function App() {
       jobType ||
       postedWithin ||
       minSalary ||
+      sourceFilter ||
+      minMatch ||
       (view === 'saved' && savedStatusFilter !== 'all')
   );
   const sourceLabel =
@@ -1411,14 +1584,19 @@ function App() {
             jobType={jobType}
             postedWithin={postedWithin}
             minSalary={minSalary}
+            sourceFilter={sourceFilter}
+            minMatch={minMatch}
             sortBy={sortBy}
             availableJobTypes={availableJobTypes}
+            availableSources={availableSources}
             onKeywordChange={handleKeywordChange}
             onLocationChange={handleLocationChange}
             onRemoteOnlyChange={handleRemoteOnlyChange}
             onJobTypeChange={handleJobTypeChange}
             onPostedWithinChange={handlePostedWithinChange}
             onMinSalaryChange={handleMinSalaryChange}
+            onSourceFilterChange={handleSourceFilterChange}
+            onMinMatchChange={handleMinMatchChange}
             onSortByChange={handleSortByChange}
             onSubmit={handleSearchSubmit}
             onClearAll={handleClearFilters}
@@ -1435,6 +1613,8 @@ function App() {
             jobs={jobs}
             savedJobs={savedJobs}
             generatedCoverLetters={generatedCoverLetters}
+            interviewPrep={interviewPrep}
+            onChangeInterviewPrep={setInterviewPrep}
             preselectedJobId={coverLetterTargetJobId}
             onRecordCoverLetter={handleRecordCoverLetter}
             onSaveCoverLetter={handleSaveCoverLetter}
@@ -1506,6 +1686,20 @@ function App() {
                 {option.label} ({statusCounts[option.value]})
               </button>
             ))}
+            {(dueFollowUpsCount > 0 || savedStatusFilter === 'due') && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={savedStatusFilter === 'due'}
+                className={`status-filter-tab status-filter-due${savedStatusFilter === 'due' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setSavedStatusFilter('due');
+                  setVisibleCount(PAGE_SIZE);
+                }}
+              >
+                Due follow-ups ({dueFollowUpsCount})
+              </button>
+            )}
           </div>
         )}
 
@@ -1704,6 +1898,16 @@ function App() {
                       <PlusIcon />
                       <span>Add job</span>
                     </button>
+                    {followUpJobsCount > 0 && (
+                      <button
+                        type="button"
+                        className="btn-refresh"
+                        onClick={() => handleExportCalendar(null)}
+                      >
+                        <DownloadIcon />
+                        <span>Export .ics</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-refresh"
@@ -1888,6 +2092,8 @@ function App() {
                         onFilterByCompany={handleFilterByCompany}
                         onEditJob={view === 'saved' ? handleOpenEditJob : undefined}
                         onDraftCoverLetter={handleDraftCoverLetter}
+                        onOpenDetails={setSelectedDetailJob}
+                        onExportCalendar={view === 'saved' ? handleExportCalendar : undefined}
                         showTracker={view === 'saved'}
                         onUpdateTracking={handleUpdateTracking}
                       />
@@ -1921,6 +2127,9 @@ function App() {
           <div className="footer-actions">
             <span>Live listings from Arbeitnow, Remotive, and Jobicy</span>
             <span className="meta-dot" aria-hidden="true">·</span>
+            <button type="button" className="footer-link-btn" onClick={() => setShortcutsOpen(true)}>
+              Shortcuts (?)
+            </button>
             <button type="button" className="footer-link-btn" onClick={handleExportCsv}>
               Export CSV
             </button>
@@ -1933,6 +2142,34 @@ function App() {
           </div>
         </div>
       </footer>
+
+      <JobDetailDrawer
+        job={
+          selectedDetailJob
+            ? savedById.get(selectedDetailJob.id)
+              ? { ...selectedDetailJob, ...savedById.get(selectedDetailJob.id) }
+              : selectedDetailJob
+            : null
+        }
+        isSaved={Boolean(selectedDetailJob && savedById.has(selectedDetailJob.id))}
+        isHidden={Boolean(selectedDetailJob && hiddenSet.has(selectedDetailJob.id))}
+        matchInfo={
+          selectedDetailJob && hasProfileMatchInput ? matchById.get(selectedDetailJob.id) : null
+        }
+        onClose={() => setSelectedDetailJob(null)}
+        onToggleSave={handleToggleSave}
+        onHide={handleHideJob}
+        onUnhide={handleUnhideJob}
+        onFilterByTag={handleFilterByTag}
+        onFilterByCompany={handleFilterByCompany}
+        onDraftCoverLetter={handleDraftCoverLetter}
+        onEditJob={handleOpenEditJob}
+      />
+
+      <KeyboardShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
 
       <JobAlertModal
         isOpen={alertModalOpen}

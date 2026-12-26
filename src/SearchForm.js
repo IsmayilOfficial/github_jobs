@@ -34,14 +34,19 @@ export default function SearchForm({
   jobType,
   postedWithin,
   minSalary,
+  sourceFilter = '',
+  minMatch = '',
   sortBy,
   availableJobTypes,
+  availableSources = [],
   onKeywordChange,
   onLocationChange,
   onRemoteOnlyChange,
   onJobTypeChange,
   onPostedWithinChange,
   onMinSalaryChange,
+  onSourceFilterChange,
+  onMinMatchChange,
   onSortByChange,
   onSubmit,
   onClearAll,
@@ -51,7 +56,14 @@ export default function SearchForm({
   onClearRecentSearches,
 }) {
   const hasFilters = Boolean(
-    keyword.trim() || location.trim() || remoteOnly || jobType || postedWithin || minSalary
+    keyword.trim() ||
+      location.trim() ||
+      remoteOnly ||
+      jobType ||
+      postedWithin ||
+      minSalary ||
+      sourceFilter ||
+      minMatch
   );
 
   return (
@@ -189,6 +201,48 @@ export default function SearchForm({
             <option value="150000">$150k+ / yr</option>
           </select>
         </div>
+
+        {onSourceFilterChange && availableSources.length > 0 && (
+          <div className="filter-select-wrap">
+            <label htmlFor="job-source-filter" className="filter-select-label">
+              Source
+            </label>
+            <select
+              id="job-source-filter"
+              className="filter-select"
+              value={sourceFilter}
+              onChange={(e) => onSourceFilterChange(e.target.value)}
+              aria-label="Filter by job feed source"
+            >
+              <option value="">All sources</option>
+              {availableSources.map((src) => (
+                <option key={src} value={src}>
+                  {src}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {onMinMatchChange && (
+          <div className="filter-select-wrap">
+            <label htmlFor="job-match-filter" className="filter-select-label">
+              Match
+            </label>
+            <select
+              id="job-match-filter"
+              className="filter-select"
+              value={minMatch}
+              onChange={(e) => onMinMatchChange(e.target.value)}
+              aria-label="Filter by minimum profile match score"
+            >
+              <option value="">Any match</option>
+              <option value="25">25%+ match</option>
+              <option value="50">50%+ match</option>
+              <option value="75">75%+ match</option>
+            </select>
+          </div>
+        )}
 
         <div className="filter-select-wrap">
           <label htmlFor="job-sort-select" className="filter-select-label">

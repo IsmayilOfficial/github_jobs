@@ -84,6 +84,8 @@ export default function ProfileBuilder({
   jobs,
   savedJobs,
   generatedCoverLetters = [],
+  interviewPrep,
+  onChangeInterviewPrep,
   preselectedJobId = '',
   onRecordCoverLetter,
   onSaveCoverLetter,
@@ -352,6 +354,7 @@ export default function ProfileBuilder({
           profile={safeProfile}
           savedJobs={savedJobs}
           generatedCoverLetters={generatedCoverLetters}
+          interviewPrep={interviewPrep}
           onExportBackup={onExportBackup}
           onRestoreBackup={onRestoreBackup}
         />
@@ -908,7 +911,11 @@ export default function ProfileBuilder({
         onSaveCoverLetter={onSaveCoverLetter}
       />
 
-      <InterviewQuestionGenerator profile={safeProfile} />
+      <InterviewQuestionGenerator
+        profile={safeProfile}
+        interviewPrep={interviewPrep}
+        onChangeInterviewPrep={onChangeInterviewPrep}
+      />
     </div>
   );
 }
