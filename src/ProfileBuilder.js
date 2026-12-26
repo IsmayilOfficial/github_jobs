@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { isSafeHttpUrl } from './jobUtils';
+import CoverLetterGenerator from './CoverLetterGenerator';
 
 const MAX_RESUME_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_TEXT_PREVIEW_CHARS = 20000;
@@ -78,6 +79,8 @@ function normalizeUrlForDisplay(rawUrl) {
 
 export default function ProfileBuilder({
   profile,
+  jobs,
+  savedJobs,
   onChangeProfile,
   onSearchSkill,
 }) {
@@ -335,7 +338,8 @@ export default function ProfileBuilder({
   const canPreviewInline = (isPdfFile && Boolean(fileObjectUrl)) || hasStoredText;
 
   return (
-    <div className="profile-builder-grid">
+    <div className="profile-page-stack">
+      <div className="profile-builder-grid">
       {/* Left column: Profile Builder Editor */}
       <section className="profile-editor-panel" aria-labelledby="profile-editor-heading">
         <div className="profile-section-header">
@@ -874,6 +878,13 @@ export default function ProfileBuilder({
           </p>
         )}
       </aside>
+      </div>
+
+      <CoverLetterGenerator
+        profile={safeProfile}
+        jobs={jobs}
+        savedJobs={savedJobs}
+      />
     </div>
   );
 }

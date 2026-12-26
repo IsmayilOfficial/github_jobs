@@ -1142,6 +1142,8 @@ function App() {
         {view === 'profile' && (
           <ProfileBuilder
             profile={profile}
+            jobs={jobs}
+            savedJobs={savedJobs}
             onChangeProfile={setProfile}
             onSearchSkill={(skill) => {
               setKeyword(skill);
