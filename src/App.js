@@ -19,6 +19,7 @@ import {
   buildSavedJobsCsv,
   buildBackupPayload,
   hasSavedProfileContent,
+  parseAndValidateBackup,
   matchesMinSalary,
   parseAnnualSalaryRange,
 } from './jobUtils';
@@ -728,6 +729,229 @@ function App() {
     }
   };
 
+  const handleRestoreBackup = useCallback(
+    (data, mode = 'merge') => {
+      if (!data || typeof data !== 'object') return;
+      const isReplace = mode === 'replace';
+
+      const importedLetterByJobId = new Map();
+      (Array.isArray(data.coverLetters) ? data.coverLetters : []).forEach((item) => {
+        importedLetterByJobId.set(item.jobId, {
+          jobId: item.jobId,
+          jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : '',
+          company: typeof item.company === 'string' ? item.company : '',
+          tone: typeof item.tone === 'string' ? item.tone : 'professional',
+          content: item.content,
+          updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
+        });
+      });
+
+      const incomingSaved = Array.isArray(data.savedJobs) ? data.savedJobs : [];
+      const importedNotesCount = incomingSaved.filter(
+        (item) => typeof item.notes === 'string' && item.notes.trim().length > 0
+      ).length;
+
+      if (data.hasValidSaved || data.coverLetters.length > 0) {
+        setSavedJobs((prev) => {
+          if (isReplace && data.hasValidSaved) {
+            return incomingSaved
+              .map((item) => {
+                const matchedLetter = importedLetterByJobId.get(item.id);
+                return {
+                  ...item,
+                  status: item.status || 'saved',
+                  appliedDate: typeof item.appliedDate === 'string' ? item.appliedDate : '',
+                  followUpDate: typeof item.followUpDate === 'string' ? item.followUpDate : '',
+                  notes: typeof item.notes === 'string' ? item.notes : '',
+                  coverLetter:
+                    typeof item.coverLetter === 'string' && item.coverLetter.trim()
+                      ? item.coverLetter
+                      : matchedLetter
+                      ? matchedLetter.content
+                      : '',
+                  coverLetterTone:
+                    typeof item.coverLetterTone === 'string' && item.coverLetterTone
+                      ? item.coverLetterTone
+                      : matchedLetter
+                      ? matchedLetter.tone
+                      : '',
+                  coverLetterUpdatedAt: Number.isFinite(Number(item.coverLetterUpdatedAt))
+                    ? Number(item.coverLetterUpdatedAt)
+                    : matchedLetter
+                    ? matchedLetter.updatedAt
+                    : undefined,
+                };
+              })
+              .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          }
+
+          const byId = new Map(prev.map((j) => [j.id, j]));
+          incomingSaved.forEach((item) => {
+            const existing = byId.get(item.id);
+            const matchedLetter = importedLetterByJobId.get(item.id);
+            byId.set(item.id, {
+              ...(existing || {}),
+              ...item,
+              status: item.status || (existing && existing.status) || 'saved',
+              appliedDate:
+                typeof item.appliedDate === 'string'
+                  ? item.appliedDate
+                  : (existing && existing.appliedDate) || '',
+              followUpDate:
+                typeof item.followUpDate === 'string'
+                  ? item.followUpDate
+                  : (existing && existing.followUpDate) || '',
+              notes:
+                typeof item.notes === 'string'
+                  ? item.notes
+                  : (existing && existing.notes) || '',
+              coverLetter:
+                typeof item.coverLetter === 'string' && item.coverLetter.trim()
+                  ? item.coverLetter
+                  : matchedLetter
+                  ? matchedLetter.content
+                  : (existing && existing.coverLetter) || '',
+              coverLetterTone:
+                typeof item.coverLetterTone === 'string' && item.coverLetterTone
+                  ? item.coverLetterTone
+                  : matchedLetter
+                  ? matchedLetter.tone
+                  : (existing && existing.coverLetterTone) || '',
+              coverLetterUpdatedAt: Number.isFinite(Number(item.coverLetterUpdatedAt))
+                ? Number(item.coverLetterUpdatedAt)
+                : matchedLetter
+                ? matchedLetter.updatedAt
+                : (existing && existing.coverLetterUpdatedAt) || undefined,
+            });
+          });
+
+          if (!data.hasValidSaved) {
+            data.coverLetters.forEach((letter) => {
+              const existing = byId.get(letter.jobId);
+              if (!existing) return;
+              byId.set(letter.jobId, {
+                ...existing,
+                coverLetter: letter.content,
+                coverLetterTone:
+                  typeof letter.tone === 'string' ? letter.tone : existing.coverLetterTone || 'professional',
+                coverLetterUpdatedAt: Number.isFinite(Number(letter.updatedAt))
+                  ? Number(letter.updatedAt)
+                  : Date.now(),
+              });
+            });
+          }
+
+          return Array.from(byId.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        });
+      }
+
+      if (data.hasValidCoverLetters) {
+        setGeneratedCoverLetters((prev) => {
+          const base = isReplace ? [] : Array.isArray(prev) ? prev : [];
+          const byJobId = new Map(base.map((l) => [l.jobId, l]));
+          data.coverLetters.forEach((item) => {
+            const incomingAt = Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now();
+            const existing = byJobId.get(item.jobId);
+            if (!existing || incomingAt >= (existing.updatedAt || 0)) {
+              byJobId.set(item.jobId, {
+                jobId: item.jobId,
+                jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : (existing && existing.jobTitle) || '',
+                company: typeof item.company === 'string' ? item.company : (existing && existing.company) || '',
+                tone: typeof item.tone === 'string' ? item.tone : 'professional',
+                content: item.content,
+                updatedAt: incomingAt,
+              });
+            }
+          });
+          return Array.from(byJobId.values())
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+            .slice(0, MAX_GENERATED_COVER_LETTERS);
+        });
+      }
+
+      if (data.hasValidAlerts) {
+        setAlerts((prev) => {
+          if (isReplace) {
+            return data.alerts.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          }
+          const byId = new Map(prev.map((a) => [a.id, a]));
+          data.alerts.forEach((item) => byId.set(item.id, item));
+          return Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        });
+      }
+
+      if (data.hasValidRecent) {
+        setRecentSearches((prev) => {
+          if (isReplace) {
+            return data.recentSearches
+              .slice()
+              .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+              .slice(0, MAX_RECENT_SEARCHES);
+          }
+          const byId = new Map(prev.map((r) => [r.id, r]));
+          data.recentSearches.forEach((item) => byId.set(item.id, item));
+          return Array.from(byId.values())
+            .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+            .slice(0, MAX_RECENT_SEARCHES);
+        });
+      }
+
+      if (data.hasValidHidden) {
+        setHiddenJobIds((prev) =>
+          isReplace ? Array.from(new Set(data.hiddenJobIds)) : Array.from(new Set([...prev, ...data.hiddenJobIds]))
+        );
+      }
+
+      if (data.theme === 'dark' || data.theme === 'light') {
+        setTheme(data.theme);
+      }
+
+      if (data.density === 'compact' || data.density === 'comfortable') {
+        setDensity(data.density);
+      }
+
+      if (data.savedLayout === 'list' || data.savedLayout === 'board') {
+        setSavedLayout(data.savedLayout);
+      }
+
+      if (data.hasValidProfile) {
+        setProfile(data.profile);
+      }
+
+      const summaryParts = [];
+      if (data.hasValidProfile) summaryParts.push('profile');
+      if (data.hasValidSaved) {
+        summaryParts.push(
+          `${incomingSaved.length} ${incomingSaved.length === 1 ? 'bookmark' : 'bookmarks'}${
+            importedNotesCount > 0 ? ` (${importedNotesCount} with notes)` : ''
+          }`
+        );
+      }
+      if (data.coverLetters.length > 0) {
+        summaryParts.push(`${data.coverLetters.length} cover ${data.coverLetters.length === 1 ? 'letter' : 'letters'}`);
+      }
+      if (data.alerts.length > 0) {
+        summaryParts.push(`${data.alerts.length} ${data.alerts.length === 1 ? 'alert' : 'alerts'}`);
+      }
+
+      setBackupNotice({
+        tone: 'success',
+        message: `${isReplace ? 'Restored' : 'Merged'} ${summaryParts.join(', ')} from backup.`,
+      });
+    },
+    [
+      setSavedJobs,
+      setGeneratedCoverLetters,
+      setAlerts,
+      setRecentSearches,
+      setHiddenJobIds,
+      setTheme,
+      setDensity,
+      setSavedLayout,
+      setProfile,
+    ]
+  );
+
   const handleImportFileChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -735,203 +959,8 @@ function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result || ''));
-        if (!parsed || typeof parsed !== 'object') {
-          throw new Error('Invalid backup structure');
-        }
-
-        const hasValidSaved = Array.isArray(parsed.savedJobs);
-        const hasValidCoverLetters = Array.isArray(parsed.coverLetters);
-        const hasValidAlerts = Array.isArray(parsed.alerts);
-        const hasValidRecent = Array.isArray(parsed.recentSearches);
-        const hasValidHidden = Array.isArray(parsed.hiddenJobIds);
-        const hasValidProfile = Boolean(parsed.profile && typeof parsed.profile === 'object');
-
-        if (
-          !hasValidSaved &&
-          !hasValidCoverLetters &&
-          !hasValidAlerts &&
-          !hasValidRecent &&
-          !hasValidHidden &&
-          !hasValidProfile
-        ) {
-          throw new Error('No recognized backup data found in file.');
-        }
-
-        let mergedSavedCount = 0;
-        let mergedLettersCount = 0;
-        let mergedAlertsCount = 0;
-
-        const validCoverLetters = hasValidCoverLetters
-          ? parsed.coverLetters.filter(
-              (item) =>
-                item &&
-                typeof item === 'object' &&
-                typeof item.jobId === 'string' &&
-                typeof item.content === 'string' &&
-                item.content.trim().length > 0
-            )
-          : [];
-        mergedLettersCount = validCoverLetters.length;
-
-        const importedLetterByJobId = new Map();
-        validCoverLetters.forEach((item) => {
-          importedLetterByJobId.set(item.jobId, {
-            jobId: item.jobId,
-            jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : '',
-            company: typeof item.company === 'string' ? item.company : '',
-            tone: typeof item.tone === 'string' ? item.tone : 'professional',
-            content: item.content,
-            updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
-          });
-        });
-
-        if (hasValidSaved || validCoverLetters.length > 0) {
-          const incoming = hasValidSaved
-            ? parsed.savedJobs.filter(
-                (item) => item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string'
-              )
-            : [];
-          mergedSavedCount = incoming.length;
-          setSavedJobs((prev) => {
-            const byId = new Map(prev.map((j) => [j.id, j]));
-            incoming.forEach((item) => {
-              const existing = byId.get(item.id);
-              const matchedLetter = importedLetterByJobId.get(item.id);
-              byId.set(item.id, {
-                ...(existing || {}),
-                ...item,
-                status: item.status || (existing && existing.status) || 'saved',
-                appliedDate: typeof item.appliedDate === 'string' ? item.appliedDate : (existing && existing.appliedDate) || '',
-                followUpDate: typeof item.followUpDate === 'string' ? item.followUpDate : (existing && existing.followUpDate) || '',
-                notes: typeof item.notes === 'string' ? item.notes : (existing && existing.notes) || '',
-                coverLetter:
-                  typeof item.coverLetter === 'string' && item.coverLetter.trim()
-                    ? item.coverLetter
-                    : matchedLetter
-                    ? matchedLetter.content
-                    : (existing && existing.coverLetter) || '',
-                coverLetterTone:
-                  typeof item.coverLetterTone === 'string' && item.coverLetterTone
-                    ? item.coverLetterTone
-                    : matchedLetter
-                    ? matchedLetter.tone
-                    : (existing && existing.coverLetterTone) || '',
-                coverLetterUpdatedAt:
-                  Number.isFinite(Number(item.coverLetterUpdatedAt))
-                    ? Number(item.coverLetterUpdatedAt)
-                    : matchedLetter
-                    ? matchedLetter.updatedAt
-                    : (existing && existing.coverLetterUpdatedAt) || undefined,
-              });
-            });
-            // Also attach standalone imported letters to already-tracked jobs not listed in incoming
-            if (!hasValidSaved) {
-              validCoverLetters.forEach((letter) => {
-                const existing = byId.get(letter.jobId);
-                if (!existing) return;
-                byId.set(letter.jobId, {
-                  ...existing,
-                  coverLetter: letter.content,
-                  coverLetterTone: typeof letter.tone === 'string' ? letter.tone : existing.coverLetterTone || 'professional',
-                  coverLetterUpdatedAt: Number.isFinite(Number(letter.updatedAt))
-                    ? Number(letter.updatedAt)
-                    : Date.now(),
-                });
-              });
-            }
-            return Array.from(byId.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-          });
-        }
-
-        if (validCoverLetters.length > 0) {
-          setGeneratedCoverLetters((prev) => {
-            const byJobId = new Map((Array.isArray(prev) ? prev : []).map((l) => [l.jobId, l]));
-            validCoverLetters.forEach((item) => {
-              const incomingAt = Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now();
-              const existing = byJobId.get(item.jobId);
-              if (!existing || incomingAt >= (existing.updatedAt || 0)) {
-                byJobId.set(item.jobId, {
-                  jobId: item.jobId,
-                  jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : (existing && existing.jobTitle) || '',
-                  company: typeof item.company === 'string' ? item.company : (existing && existing.company) || '',
-                  tone: typeof item.tone === 'string' ? item.tone : 'professional',
-                  content: item.content,
-                  updatedAt: incomingAt,
-                });
-              }
-            });
-            return Array.from(byJobId.values())
-              .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-              .slice(0, MAX_GENERATED_COVER_LETTERS);
-          });
-        }
-
-        if (hasValidAlerts) {
-          const incomingAlerts = parsed.alerts.filter(
-            (item) => item && typeof item === 'object' && typeof item.id === 'string'
-          );
-          mergedAlertsCount = incomingAlerts.length;
-          setAlerts((prev) => {
-            const byId = new Map(prev.map((a) => [a.id, a]));
-            incomingAlerts.forEach((item) => byId.set(item.id, item));
-            return Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-          });
-        }
-
-        if (hasValidRecent) {
-          const incomingRecent = parsed.recentSearches.filter(
-            (item) => item && typeof item === 'object' && typeof item.id === 'string'
-          );
-          setRecentSearches((prev) => {
-            const byId = new Map(prev.map((r) => [r.id, r]));
-            incomingRecent.forEach((item) => byId.set(item.id, item));
-            return Array.from(byId.values())
-              .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
-              .slice(0, MAX_RECENT_SEARCHES);
-          });
-        }
-
-        if (hasValidHidden) {
-          const incomingHidden = parsed.hiddenJobIds.filter((id) => typeof id === 'string');
-          setHiddenJobIds((prev) => Array.from(new Set([...prev, ...incomingHidden])));
-        }
-
-        const prefs = parsed.preferences && typeof parsed.preferences === 'object' ? parsed.preferences : {};
-        const nextTheme = prefs.theme || parsed.theme;
-        const nextDensity = prefs.density || parsed.density;
-        const nextLayout = prefs.savedLayout || parsed.savedLayout;
-
-        if (nextTheme === 'dark' || nextTheme === 'light') {
-          setTheme(nextTheme);
-        }
-
-        if (nextDensity === 'compact' || nextDensity === 'comfortable') {
-          setDensity(nextDensity);
-        }
-
-        if (nextLayout === 'list' || nextLayout === 'board') {
-          setSavedLayout(nextLayout);
-        }
-
-        if (hasValidProfile) {
-          setProfile(parsed.profile);
-        }
-
-        const summaryParts = [];
-        if (hasValidProfile) summaryParts.push('profile');
-        summaryParts.push(`${mergedSavedCount} tracked ${mergedSavedCount === 1 ? 'job' : 'jobs'}`);
-        if (mergedLettersCount > 0) {
-          summaryParts.push(`${mergedLettersCount} cover ${mergedLettersCount === 1 ? 'letter' : 'letters'}`);
-        }
-        if (mergedAlertsCount > 0) {
-          summaryParts.push(`${mergedAlertsCount} ${mergedAlertsCount === 1 ? 'alert' : 'alerts'}`);
-        }
-
-        setBackupNotice({
-          tone: 'success',
-          message: `Imported ${summaryParts.join(', ')} into your browser.`,
-        });
+        const result = parseAndValidateBackup(String(reader.result || ''));
+        handleRestoreBackup(result.data, 'merge');
       } catch (err) {
         setBackupNotice({
           tone: 'error',
@@ -1399,7 +1428,7 @@ function App() {
             onRecordCoverLetter={handleRecordCoverLetter}
             onSaveCoverLetter={handleSaveCoverLetter}
             onExportBackup={handleExportBackup}
-            onImportBackup={handleTriggerImport}
+            onRestoreBackup={handleRestoreBackup}
             onChangeProfile={setProfile}
             onSearchSkill={(skill) => {
               setKeyword(skill);

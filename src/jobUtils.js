@@ -524,3 +524,107 @@ export function hasSavedProfileContent(profile) {
       Boolean(profile.resumeFile)
   );
 }
+
+export function parseAndValidateBackup(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawText || ''));
+  } catch {
+    throw new Error('The selected file is not valid JSON.');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid backup structure. Expected a JSON object.');
+  }
+
+  const hasValidSaved = Array.isArray(parsed.savedJobs);
+  const hasValidCoverLetters = Array.isArray(parsed.coverLetters);
+  const hasValidAlerts = Array.isArray(parsed.alerts);
+  const hasValidRecent = Array.isArray(parsed.recentSearches);
+  const hasValidHidden = Array.isArray(parsed.hiddenJobIds);
+  const hasValidProfile = Boolean(parsed.profile && typeof parsed.profile === 'object' && !Array.isArray(parsed.profile));
+
+  if (
+    !hasValidSaved &&
+    !hasValidCoverLetters &&
+    !hasValidAlerts &&
+    !hasValidRecent &&
+    !hasValidHidden &&
+    !hasValidProfile
+  ) {
+    throw new Error('No recognized GitHub Jobs backup data found in this file.');
+  }
+
+  const validSavedJobs = hasValidSaved
+    ? parsed.savedJobs.filter(
+        (item) => item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string'
+      )
+    : [];
+
+  const validCoverLetters = hasValidCoverLetters
+    ? parsed.coverLetters.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof item.jobId === 'string' &&
+          typeof item.content === 'string' &&
+          item.content.trim().length > 0
+      )
+    : [];
+
+  const validAlerts = hasValidAlerts
+    ? parsed.alerts.filter((item) => item && typeof item === 'object' && typeof item.id === 'string')
+    : [];
+
+  const validRecent = hasValidRecent
+    ? parsed.recentSearches.filter((item) => item && typeof item === 'object' && typeof item.id === 'string')
+    : [];
+
+  const validHidden = hasValidHidden
+    ? parsed.hiddenJobIds.filter((id) => typeof id === 'string')
+    : [];
+
+  const notesCount = validSavedJobs.filter(
+    (job) => typeof job.notes === 'string' && job.notes.trim().length > 0
+  ).length;
+
+  const combinedCoverLetters = collectCoverLettersForBackup(validSavedJobs, validCoverLetters);
+  const prefs = parsed.preferences && typeof parsed.preferences === 'object' ? parsed.preferences : {};
+
+  return {
+    data: {
+      version: Number(parsed.version) || 1,
+      exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : '',
+      hasValidProfile,
+      hasValidSaved,
+      hasValidCoverLetters,
+      hasValidAlerts,
+      hasValidRecent,
+      hasValidHidden,
+      profile: hasValidProfile ? parsed.profile : null,
+      savedJobs: validSavedJobs,
+      coverLetters: validCoverLetters,
+      alerts: validAlerts,
+      recentSearches: validRecent,
+      hiddenJobIds: validHidden,
+      theme: prefs.theme || parsed.theme || '',
+      density: prefs.density || parsed.density || '',
+      savedLayout: prefs.savedLayout || parsed.savedLayout || '',
+    },
+    summary: {
+      version: Number(parsed.version) || 1,
+      exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : '',
+      hasProfile: hasValidProfile && hasSavedProfileContent(parsed.profile),
+      profileName: hasValidProfile && typeof parsed.profile.fullName === 'string' ? parsed.profile.fullName.trim() : '',
+      profileHeadline: hasValidProfile && typeof parsed.profile.headline === 'string' ? parsed.profile.headline.trim() : '',
+      hasResumeFile: Boolean(hasValidProfile && parsed.profile.resumeFile && parsed.profile.resumeFile.name),
+      savedJobsCount: validSavedJobs.length,
+      notesCount,
+      coverLettersCount: combinedCoverLetters.length,
+      alertsCount: validAlerts.length,
+      recentSearchesCount: validRecent.length,
+      hiddenJobsCount: validHidden.length,
+    },
+  };
+}
+
