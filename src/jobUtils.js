@@ -418,5 +418,109 @@ export function buildPipelineFunnel(savedJobs) {
   }));
 }
 
+export function collectCoverLettersForBackup(savedJobs, generatedCoverLetters) {
+  const byJobId = new Map();
 
+  (Array.isArray(generatedCoverLetters) ? generatedCoverLetters : []).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const jobId = typeof entry.jobId === 'string' ? entry.jobId.trim() : '';
+    const content = typeof entry.content === 'string' ? entry.content.trim() : '';
+    if (!jobId || !content) return;
 
+    byJobId.set(jobId, {
+      jobId,
+      jobTitle: typeof entry.jobTitle === 'string' ? entry.jobTitle : '',
+      company: typeof entry.company === 'string' ? entry.company : '',
+      tone: typeof entry.tone === 'string' ? entry.tone : 'professional',
+      content: entry.content,
+      updatedAt: Number.isFinite(Number(entry.updatedAt)) ? Number(entry.updatedAt) : 0,
+      linkedToTracker: false,
+    });
+  });
+
+  (Array.isArray(savedJobs) ? savedJobs : []).forEach((job) => {
+    if (!job || typeof job !== 'object') return;
+    const jobId = typeof job.id === 'string' ? job.id.trim() : '';
+    const content = typeof job.coverLetter === 'string' ? job.coverLetter.trim() : '';
+    if (!jobId || !content) return;
+
+    const existing = byJobId.get(jobId);
+    const savedUpdatedAt = Number.isFinite(Number(job.coverLetterUpdatedAt))
+      ? Number(job.coverLetterUpdatedAt)
+      : Number.isFinite(Number(job.updatedAt))
+      ? Number(job.updatedAt)
+      : 0;
+
+    if (!existing || savedUpdatedAt >= existing.updatedAt) {
+      byJobId.set(jobId, {
+        jobId,
+        jobTitle: typeof job.title === 'string' ? job.title : (existing && existing.jobTitle) || '',
+        company: typeof job.company === 'string' ? job.company : (existing && existing.company) || '',
+        tone: typeof job.coverLetterTone === 'string' ? job.coverLetterTone : (existing && existing.tone) || 'professional',
+        content: job.coverLetter,
+        updatedAt: savedUpdatedAt || (existing ? existing.updatedAt : Date.now()),
+        linkedToTracker: true,
+      });
+    } else {
+      byJobId.set(jobId, {
+        ...existing,
+        jobTitle: existing.jobTitle || (typeof job.title === 'string' ? job.title : ''),
+        company: existing.company || (typeof job.company === 'string' ? job.company : ''),
+        linkedToTracker: true,
+      });
+    }
+  });
+
+  return Array.from(byJobId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function buildBackupPayload({
+  profile = null,
+  savedJobs = [],
+  generatedCoverLetters = [],
+  alerts = [],
+  recentSearches = [],
+  hiddenJobIds = [],
+  theme = 'light',
+  density = 'comfortable',
+  savedLayout = 'list',
+} = {}) {
+  const safeSavedJobs = Array.isArray(savedJobs) ? savedJobs : [];
+  const coverLetters = collectCoverLettersForBackup(safeSavedJobs, generatedCoverLetters);
+
+  return {
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    profile: profile && typeof profile === 'object' ? profile : null,
+    savedJobs: safeSavedJobs,
+    coverLetters,
+    alerts: Array.isArray(alerts) ? alerts : [],
+    recentSearches: Array.isArray(recentSearches) ? recentSearches : [],
+    hiddenJobIds: Array.isArray(hiddenJobIds) ? hiddenJobIds : [],
+    preferences: {
+      theme,
+      density,
+      savedLayout,
+    },
+    // Top-level copies kept for backward compatibility with v1/v2 backup imports
+    theme,
+    density,
+    savedLayout,
+  };
+}
+
+export function hasSavedProfileContent(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  return Boolean(
+    (profile.fullName || '').trim() ||
+      (profile.headline || '').trim() ||
+      (profile.email || '').trim() ||
+      (profile.location || '').trim() ||
+      (profile.website || '').trim() ||
+      (profile.summary || '').trim() ||
+      (profile.skillsText || '').trim() ||
+      (Array.isArray(profile.experience) && profile.experience.length > 0) ||
+      (Array.isArray(profile.education) && profile.education.length > 0) ||
+      Boolean(profile.resumeFile)
+  );
+}

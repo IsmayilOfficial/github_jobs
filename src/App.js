@@ -17,12 +17,15 @@ import {
   getTodayDateString,
   getFollowUpState,
   buildSavedJobsCsv,
+  buildBackupPayload,
+  hasSavedProfileContent,
   matchesMinSalary,
   parseAnnualSalaryRange,
 } from './jobUtils';
 
 const PAGE_SIZE = 20;
 const MAX_RECENT_SEARCHES = 6;
+const MAX_GENERATED_COVER_LETTERS = 50;
 
 const FREQUENCY_LABELS = {
   instant: 'Instant checks',
@@ -310,6 +313,10 @@ function App() {
   const [density, setDensity] = useLocalStorage('github_jobs_density_v1', 'comfortable');
   const [savedLayout, setSavedLayout] = useLocalStorage('github_jobs_saved_layout_v1', 'list');
   const [profile, setProfile] = useLocalStorage('github_jobs_profile_v1', null);
+  const [generatedCoverLetters, setGeneratedCoverLetters] = useLocalStorage(
+    'github_jobs_cover_letters_v1',
+    []
+  );
   const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
 
   const fileInputRef = useRef(null);
@@ -632,18 +639,49 @@ function App() {
     }
   };
 
+  const handleRecordCoverLetter = useCallback(
+    (entry) => {
+      if (!entry || !entry.jobId || !entry.content || !entry.content.trim()) return;
+      setGeneratedCoverLetters((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const existing = list.find((item) => item.jobId === entry.jobId);
+        if (
+          existing &&
+          existing.content === entry.content &&
+          existing.tone === entry.tone &&
+          existing.jobTitle === entry.jobTitle &&
+          existing.company === entry.company
+        ) {
+          return prev;
+        }
+        const nextEntry = {
+          jobId: entry.jobId,
+          jobTitle: entry.jobTitle || (existing && existing.jobTitle) || '',
+          company: entry.company || (existing && existing.company) || '',
+          tone: entry.tone || 'professional',
+          content: entry.content,
+          updatedAt: Number.isFinite(Number(entry.updatedAt)) ? Number(entry.updatedAt) : Date.now(),
+        };
+        return [nextEntry, ...list.filter((item) => item.jobId !== entry.jobId)]
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+          .slice(0, MAX_GENERATED_COVER_LETTERS);
+      });
+    },
+    [setGeneratedCoverLetters]
+  );
+
   const handleExportBackup = () => {
-    const payload = {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      theme,
-      density,
+    const payload = buildBackupPayload({
+      profile,
       savedJobs,
+      generatedCoverLetters,
       alerts,
       recentSearches,
       hiddenJobIds,
-      profile,
-    };
+      theme,
+      density,
+      savedLayout,
+    });
 
     try {
       const json = JSON.stringify(payload, null, 2);
@@ -657,13 +695,23 @@ function App() {
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
 
+      const parts = [];
+      if (hasSavedProfileContent(profile)) {
+        parts.push('your profile');
+      }
+      parts.push(
+        `${payload.savedJobs.length} tracked ${payload.savedJobs.length === 1 ? 'job' : 'jobs'}`
+      );
+      parts.push(
+        `${payload.coverLetters.length} cover ${payload.coverLetters.length === 1 ? 'letter' : 'letters'}`
+      );
+      if (payload.alerts.length > 0) {
+        parts.push(`${payload.alerts.length} ${payload.alerts.length === 1 ? 'alert' : 'alerts'}`);
+      }
+
       setBackupNotice({
         tone: 'success',
-        message: `Exported ${savedJobs.length} saved ${savedJobs.length === 1 ? 'job' : 'jobs'}, ${alerts.length} ${
-          alerts.length === 1 ? 'alert' : 'alerts'
-        }, ${recentSearches.length} recent ${recentSearches.length === 1 ? 'search' : 'searches'}, and ${hiddenJobIds.length} hidden ${
-          hiddenJobIds.length === 1 ? 'job' : 'jobs'
-        }.`,
+        message: `Exported JSON backup with ${parts.join(', ')}.`,
       });
     } catch {
       setBackupNotice({
@@ -693,27 +741,63 @@ function App() {
         }
 
         const hasValidSaved = Array.isArray(parsed.savedJobs);
+        const hasValidCoverLetters = Array.isArray(parsed.coverLetters);
         const hasValidAlerts = Array.isArray(parsed.alerts);
         const hasValidRecent = Array.isArray(parsed.recentSearches);
         const hasValidHidden = Array.isArray(parsed.hiddenJobIds);
         const hasValidProfile = Boolean(parsed.profile && typeof parsed.profile === 'object');
 
-        if (!hasValidSaved && !hasValidAlerts && !hasValidRecent && !hasValidHidden && !hasValidProfile) {
+        if (
+          !hasValidSaved &&
+          !hasValidCoverLetters &&
+          !hasValidAlerts &&
+          !hasValidRecent &&
+          !hasValidHidden &&
+          !hasValidProfile
+        ) {
           throw new Error('No recognized backup data found in file.');
         }
 
         let mergedSavedCount = 0;
+        let mergedLettersCount = 0;
         let mergedAlertsCount = 0;
 
-        if (hasValidSaved) {
-          const incoming = parsed.savedJobs.filter(
-            (item) => item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string'
-          );
+        const validCoverLetters = hasValidCoverLetters
+          ? parsed.coverLetters.filter(
+              (item) =>
+                item &&
+                typeof item === 'object' &&
+                typeof item.jobId === 'string' &&
+                typeof item.content === 'string' &&
+                item.content.trim().length > 0
+            )
+          : [];
+        mergedLettersCount = validCoverLetters.length;
+
+        const importedLetterByJobId = new Map();
+        validCoverLetters.forEach((item) => {
+          importedLetterByJobId.set(item.jobId, {
+            jobId: item.jobId,
+            jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : '',
+            company: typeof item.company === 'string' ? item.company : '',
+            tone: typeof item.tone === 'string' ? item.tone : 'professional',
+            content: item.content,
+            updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
+          });
+        });
+
+        if (hasValidSaved || validCoverLetters.length > 0) {
+          const incoming = hasValidSaved
+            ? parsed.savedJobs.filter(
+                (item) => item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string'
+              )
+            : [];
           mergedSavedCount = incoming.length;
           setSavedJobs((prev) => {
             const byId = new Map(prev.map((j) => [j.id, j]));
             incoming.forEach((item) => {
               const existing = byId.get(item.id);
+              const matchedLetter = importedLetterByJobId.get(item.id);
               byId.set(item.id, {
                 ...(existing || {}),
                 ...item,
@@ -721,9 +805,65 @@ function App() {
                 appliedDate: typeof item.appliedDate === 'string' ? item.appliedDate : (existing && existing.appliedDate) || '',
                 followUpDate: typeof item.followUpDate === 'string' ? item.followUpDate : (existing && existing.followUpDate) || '',
                 notes: typeof item.notes === 'string' ? item.notes : (existing && existing.notes) || '',
+                coverLetter:
+                  typeof item.coverLetter === 'string' && item.coverLetter.trim()
+                    ? item.coverLetter
+                    : matchedLetter
+                    ? matchedLetter.content
+                    : (existing && existing.coverLetter) || '',
+                coverLetterTone:
+                  typeof item.coverLetterTone === 'string' && item.coverLetterTone
+                    ? item.coverLetterTone
+                    : matchedLetter
+                    ? matchedLetter.tone
+                    : (existing && existing.coverLetterTone) || '',
+                coverLetterUpdatedAt:
+                  Number.isFinite(Number(item.coverLetterUpdatedAt))
+                    ? Number(item.coverLetterUpdatedAt)
+                    : matchedLetter
+                    ? matchedLetter.updatedAt
+                    : (existing && existing.coverLetterUpdatedAt) || undefined,
               });
             });
+            // Also attach standalone imported letters to already-tracked jobs not listed in incoming
+            if (!hasValidSaved) {
+              validCoverLetters.forEach((letter) => {
+                const existing = byId.get(letter.jobId);
+                if (!existing) return;
+                byId.set(letter.jobId, {
+                  ...existing,
+                  coverLetter: letter.content,
+                  coverLetterTone: typeof letter.tone === 'string' ? letter.tone : existing.coverLetterTone || 'professional',
+                  coverLetterUpdatedAt: Number.isFinite(Number(letter.updatedAt))
+                    ? Number(letter.updatedAt)
+                    : Date.now(),
+                });
+              });
+            }
             return Array.from(byId.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          });
+        }
+
+        if (validCoverLetters.length > 0) {
+          setGeneratedCoverLetters((prev) => {
+            const byJobId = new Map((Array.isArray(prev) ? prev : []).map((l) => [l.jobId, l]));
+            validCoverLetters.forEach((item) => {
+              const incomingAt = Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now();
+              const existing = byJobId.get(item.jobId);
+              if (!existing || incomingAt >= (existing.updatedAt || 0)) {
+                byJobId.set(item.jobId, {
+                  jobId: item.jobId,
+                  jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : (existing && existing.jobTitle) || '',
+                  company: typeof item.company === 'string' ? item.company : (existing && existing.company) || '',
+                  tone: typeof item.tone === 'string' ? item.tone : 'professional',
+                  content: item.content,
+                  updatedAt: incomingAt,
+                });
+              }
+            });
+            return Array.from(byJobId.values())
+              .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+              .slice(0, MAX_GENERATED_COVER_LETTERS);
           });
         }
 
@@ -757,23 +897,40 @@ function App() {
           setHiddenJobIds((prev) => Array.from(new Set([...prev, ...incomingHidden])));
         }
 
-        if (parsed.theme === 'dark' || parsed.theme === 'light') {
-          setTheme(parsed.theme);
+        const prefs = parsed.preferences && typeof parsed.preferences === 'object' ? parsed.preferences : {};
+        const nextTheme = prefs.theme || parsed.theme;
+        const nextDensity = prefs.density || parsed.density;
+        const nextLayout = prefs.savedLayout || parsed.savedLayout;
+
+        if (nextTheme === 'dark' || nextTheme === 'light') {
+          setTheme(nextTheme);
         }
 
-        if (parsed.density === 'compact' || parsed.density === 'comfortable') {
-          setDensity(parsed.density);
+        if (nextDensity === 'compact' || nextDensity === 'comfortable') {
+          setDensity(nextDensity);
+        }
+
+        if (nextLayout === 'list' || nextLayout === 'board') {
+          setSavedLayout(nextLayout);
         }
 
         if (hasValidProfile) {
           setProfile(parsed.profile);
         }
 
+        const summaryParts = [];
+        if (hasValidProfile) summaryParts.push('profile');
+        summaryParts.push(`${mergedSavedCount} tracked ${mergedSavedCount === 1 ? 'job' : 'jobs'}`);
+        if (mergedLettersCount > 0) {
+          summaryParts.push(`${mergedLettersCount} cover ${mergedLettersCount === 1 ? 'letter' : 'letters'}`);
+        }
+        if (mergedAlertsCount > 0) {
+          summaryParts.push(`${mergedAlertsCount} ${mergedAlertsCount === 1 ? 'alert' : 'alerts'}`);
+        }
+
         setBackupNotice({
           tone: 'success',
-          message: `Imported ${mergedSavedCount} saved ${mergedSavedCount === 1 ? 'job' : 'jobs'} and ${mergedAlertsCount} ${
-            mergedAlertsCount === 1 ? 'alert' : 'alerts'
-          } into your browser.`,
+          message: `Imported ${summaryParts.join(', ')} into your browser.`,
         });
       } catch (err) {
         setBackupNotice({
@@ -1237,8 +1394,12 @@ function App() {
             profile={profile}
             jobs={jobs}
             savedJobs={savedJobs}
+            generatedCoverLetters={generatedCoverLetters}
             preselectedJobId={coverLetterTargetJobId}
+            onRecordCoverLetter={handleRecordCoverLetter}
             onSaveCoverLetter={handleSaveCoverLetter}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleTriggerImport}
             onChangeProfile={setProfile}
             onSearchSkill={(skill) => {
               setKeyword(skill);

@@ -3218,7 +3218,8 @@ body {
   .app-footer,
   .offline-banner,
   .alert-banner,
-  .backup-banner {
+  .backup-banner,
+  .profile-backup-bar {
     display: none;
   }
 
@@ -3246,6 +3247,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.profile-backup-bar {
+  margin-bottom: 0;
 }
 
 .cover-letter-panel,

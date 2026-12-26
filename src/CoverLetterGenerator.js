@@ -18,6 +18,8 @@ export default function CoverLetterGenerator({
   jobs,
   savedJobs,
   preselectedJobId = '',
+  generatedCoverLetters = [],
+  onRecordCoverLetter,
   onSaveCoverLetter,
 }) {
   const savedOptions = useMemo(() => (Array.isArray(savedJobs) ? savedJobs : []), [savedJobs]);
@@ -41,6 +43,16 @@ export default function CoverLetterGenerator({
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const generatedByJobId = useMemo(() => {
+    const map = new Map();
+    (Array.isArray(generatedCoverLetters) ? generatedCoverLetters : []).forEach((item) => {
+      if (item && typeof item.jobId === 'string' && item.content) {
+        map.set(item.jobId, item);
+      }
+    });
+    return map;
+  }, [generatedCoverLetters]);
+
   // Respect job shortcuts triggered from job cards
   useEffect(() => {
     if (!preselectedJobId) return;
@@ -48,10 +60,16 @@ export default function CoverLetterGenerator({
     setIsManuallyEdited(false);
     setSavedFeedback(false);
     const match = allOptions.find((item) => item.id === preselectedJobId);
+    const cachedDraft = generatedByJobId.get(preselectedJobId);
     if (match && match.coverLetter) {
       setDraft(match.coverLetter);
       if (match.coverLetterTone) setTone(match.coverLetterTone);
       setLoadedSavedFlag(true);
+    } else if (cachedDraft) {
+      setDraft(cachedDraft.content);
+      if (cachedDraft.tone) setTone(cachedDraft.tone);
+      setIsManuallyEdited(true);
+      setLoadedSavedFlag(false);
     } else {
       setLoadedSavedFlag(false);
     }
@@ -103,9 +121,35 @@ export default function CoverLetterGenerator({
     setDraft(text);
   }, [selectedJob, tone, profile, customNote, isManuallyEdited, loadedSavedFlag]);
 
+  // Persist the active generated/edited cover letter per job so JSON backups include it
+  useEffect(() => {
+    if (!onRecordCoverLetter || !selectedJob || !draft.trim()) return;
+    const timer = setTimeout(() => {
+      onRecordCoverLetter({
+        jobId: selectedJob.id,
+        jobTitle: selectedJob.title || '',
+        company: selectedJob.company || '',
+        tone,
+        content: draft,
+        updatedAt: Date.now(),
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [onRecordCoverLetter, selectedJob, draft, tone]);
+
   const handleSaveToTracker = () => {
     if (!selectedJob || !draft.trim() || !onSaveCoverLetter) return;
     onSaveCoverLetter(selectedJob, draft, tone);
+    if (onRecordCoverLetter) {
+      onRecordCoverLetter({
+        jobId: selectedJob.id,
+        jobTitle: selectedJob.title || '',
+        company: selectedJob.company || '',
+        tone,
+        content: draft,
+        updatedAt: Date.now(),
+      });
+    }
     setLoadedSavedFlag(true);
     setIsManuallyEdited(false);
     setSavedFeedback(true);
@@ -230,10 +274,16 @@ export default function CoverLetterGenerator({
                   setIsManuallyEdited(false);
                   setSavedFeedback(false);
                   const nextJob = allOptions.find((item) => item.id === nextId);
+                  const cachedDraft = generatedByJobId.get(nextId);
                   if (nextJob && nextJob.coverLetter) {
                     setDraft(nextJob.coverLetter);
                     if (nextJob.coverLetterTone) setTone(nextJob.coverLetterTone);
                     setLoadedSavedFlag(true);
+                  } else if (cachedDraft) {
+                    setDraft(cachedDraft.content);
+                    if (cachedDraft.tone) setTone(cachedDraft.tone);
+                    setIsManuallyEdited(true);
+                    setLoadedSavedFlag(false);
                   } else {
                     setLoadedSavedFlag(false);
                   }
