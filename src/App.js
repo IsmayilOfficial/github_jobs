@@ -7,6 +7,7 @@ import Job from './Job';
 import JobAlertModal from './JobAlertModal';
 import AddJobModal from './AddJobModal';
 import PWAInstallButton from './PWAInstallButton';
+import SalaryDistributionChart from './SalaryDistributionChart';
 import {
   JOB_STATUSES,
   getTodayDateString,
@@ -1315,6 +1316,17 @@ function App() {
                 )}
               </div>
             </div>
+
+            {((view === 'all' && jobs.length > 0) || (view === 'saved' && savedJobs.length > 0)) && (
+              <SalaryDistributionChart
+                jobs={filteredJobs}
+                theme={theme}
+                minSalary={minSalary}
+                onSelectMinSalary={handleMinSalaryChange}
+                hasActiveFilters={hasActiveFilters}
+                onClearFilters={handleClearFilters}
+              />
+            )}
 
             {filteredJobs.length === 0 ? (
               <div className="state-panel">

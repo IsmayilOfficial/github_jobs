@@ -254,3 +254,94 @@ export function matchesMinSalary(salaryStr, minSalaryFilter) {
   return parsed.max >= threshold;
 }
 
+export const SALARY_BUCKETS = [
+  { key: 'under-50k', label: '< $50k', fullLabel: 'Under $50k / yr', min: 0, max: 50000, filterValue: '' },
+  { key: '50k-75k', label: '$50k–75k', fullLabel: '$50k – $75k / yr', min: 50000, max: 75000, filterValue: '50000' },
+  { key: '75k-100k', label: '$75k–100k', fullLabel: '$75k – $100k / yr', min: 75000, max: 100000, filterValue: '75000' },
+  { key: '100k-125k', label: '$100k–125k', fullLabel: '$100k – $125k / yr', min: 100000, max: 125000, filterValue: '100000' },
+  { key: '125k-150k', label: '$125k–150k', fullLabel: '$125k – $150k / yr', min: 125000, max: 150000, filterValue: '125000' },
+  { key: '150k-plus', label: '$150k+', fullLabel: '$150k+ / yr', min: 150000, max: Infinity, filterValue: '150000' },
+];
+
+export function formatAnnualCompact(amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return '—';
+  if (amount >= 1000000) {
+    const millions = amount / 1000000;
+    return `$${millions >= 10 ? Math.round(millions) : millions.toFixed(1)}M`;
+  }
+  const thousands = amount / 1000;
+  if (thousands >= 100 || Math.abs(thousands - Math.round(thousands)) < 0.05) {
+    return `$${Math.round(thousands)}k`;
+  }
+  return `$${thousands.toFixed(1)}k`;
+}
+
+export function buildSalaryDistribution(jobs) {
+  const list = Array.isArray(jobs) ? jobs : [];
+  const buckets = SALARY_BUCKETS.map((bucket) => ({
+    ...bucket,
+    count: 0,
+    share: 0,
+    samples: [],
+  }));
+
+  let disclosedCount = 0;
+  const midpoints = [];
+  let minValue = Infinity;
+  let maxValue = -Infinity;
+
+  list.forEach((job) => {
+    const rawSalary = job && job.salary ? String(job.salary).trim() : '';
+    if (!rawSalary) return;
+    disclosedCount += 1;
+
+    const range = parseAnnualSalaryRange(rawSalary);
+    if (!range) return;
+
+    const midpoint = Math.round((range.min + range.max) / 2);
+    midpoints.push(midpoint);
+    if (range.min < minValue) minValue = range.min;
+    if (range.max > maxValue) maxValue = range.max;
+
+    const target =
+      buckets.find((bucket) => midpoint >= bucket.min && midpoint < bucket.max) ||
+      buckets[buckets.length - 1];
+
+    target.count += 1;
+    if (target.samples.length < 2) {
+      target.samples.push({
+        title: job.title || 'Untitled role',
+        company: job.company || '',
+        salary: rawSalary,
+      });
+    }
+  });
+
+  const parsedCount = midpoints.length;
+  buckets.forEach((bucket) => {
+    bucket.share = parsedCount > 0 ? Math.round((bucket.count / parsedCount) * 100) : 0;
+  });
+
+  let medianMidpoint = null;
+  if (parsedCount > 0) {
+    const sorted = midpoints.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    medianMidpoint =
+      sorted.length % 2 === 1
+        ? sorted[mid]
+        : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  }
+
+  return {
+    buckets,
+    totalJobs: list.length,
+    disclosedCount,
+    parsedCount,
+    unlistedCount: list.length - disclosedCount,
+    medianMidpoint,
+    minValue: parsedCount > 0 ? minValue : null,
+    maxValue: parsedCount > 0 ? maxValue : null,
+  };
+}
+
+
