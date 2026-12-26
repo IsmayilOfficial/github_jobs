@@ -133,7 +133,10 @@ export default function Job({
   onFilterByTag,
   onFilterByCompany,
   showTracker = false,
+  matchInfo = null,
   onUpdateTracking,
+  onEditJob,
+  onDraftCoverLetter,
 }) {
   const [expanded, setExpanded] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -296,6 +299,23 @@ export default function Job({
               <span className="meta-hidden-label">Hidden</span>
             </>
           )}
+          {matchInfo && matchInfo.score > 0 && (
+            <>
+              <span className="meta-dot" aria-hidden="true">
+                ·
+              </span>
+              <span
+                className="meta-match-score"
+                title={
+                  matchInfo.matchedSkills && matchInfo.matchedSkills.length > 0
+                    ? `Matched skills: ${matchInfo.matchedSkills.join(', ')}`
+                    : 'Matches your target role'
+                }
+              >
+                {matchInfo.score}% match
+              </span>
+            </>
+          )}
           {followUpLabel && (
             <>
               <span className="meta-dot" aria-hidden="true">
@@ -393,6 +413,21 @@ export default function Job({
               placeholder="Add recruiter contacts, interview prep, salary expectations, or follow-up reminders..."
             />
           </div>
+
+          <div className="tracker-meta-actions">
+            {job.coverLetter && (
+              <span className="tracker-letter-badge">Cover letter saved</span>
+            )}
+            {onEditJob && (
+              <button
+                type="button"
+                className="btn-text-link"
+                onClick={() => onEditJob(job)}
+              >
+                Edit details
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -450,6 +485,16 @@ export default function Job({
             {copied ? <CheckIcon /> : <ShareIcon />}
             <span>{copied ? 'Copied' : 'Share'}</span>
           </button>
+
+          {onDraftCoverLetter && (
+            <button
+              type="button"
+              className="btn-share-link"
+              onClick={() => onDraftCoverLetter(job)}
+            >
+              <span>{job.coverLetter ? 'Open letter' : 'Draft letter'}</span>
+            </button>
+          )}
         </div>
 
         {job.url && (

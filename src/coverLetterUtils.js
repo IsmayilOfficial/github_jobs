@@ -54,6 +54,48 @@ export function findMatchingSkills(skillsInput, job) {
   });
 }
 
+const ROLE_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'senior', 'junior', 'lead', 'staff', 'principal', 'mid', 'level', 'entry', 'remote',
+]);
+
+export function computeJobMatch(job, profile) {
+  if (!job || !profile) {
+    return { score: 0, matchedSkills: [], roleMatched: false };
+  }
+
+  const allSkills = parseSkills(profile.skillsText);
+  const matchedSkills = findMatchingSkills(allSkills, job);
+
+  const rawHeadline = (profile.headline || '').toLowerCase();
+  const roleTokens = rawHeadline
+    .split(/[^a-z0-9+#]+/)
+    .filter((tok) => tok.length >= 3 && !ROLE_STOP_WORDS.has(tok));
+
+  const titleLower = (job.title || '').toLowerCase();
+  const roleMatchedCount = roleTokens.filter((tok) => titleLower.includes(tok)).length;
+  const roleMatched = roleTokens.length > 0 && roleMatchedCount > 0;
+  const roleRatio = roleTokens.length > 0 ? roleMatchedCount / roleTokens.length : 0;
+
+  if (allSkills.length === 0 && roleTokens.length === 0) {
+    return { score: 0, matchedSkills: [], roleMatched: false };
+  }
+
+  const skillDenom = Math.min(Math.max(allSkills.length, 1), 6);
+  const skillRatio = allSkills.length > 0 ? Math.min(matchedSkills.length / skillDenom, 1) : 0;
+
+  let rawScore = 0;
+  if (allSkills.length > 0 && roleTokens.length > 0) {
+    rawScore = skillRatio * 75 + roleRatio * 25;
+  } else if (allSkills.length > 0) {
+    rawScore = skillRatio * 100;
+  } else {
+    rawScore = roleRatio * 100;
+  }
+
+  const score = Math.round(Math.min(rawScore, 100));
+  return { score, matchedSkills, roleMatched };
+}
+
 function formatSkillPhrase(list) {
   if (list.length === 0) return '';
   if (list.length === 1) return list[0];

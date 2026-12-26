@@ -21,7 +21,8 @@ function PlusIcon() {
 
 const JOB_TYPE_OPTIONS = ['Full Time', 'Part Time', 'Contract', 'Internship', 'Freelance'];
 
-export default function AddJobModal({ isOpen, onClose, onAddJob }) {
+export default function AddJobModal({ isOpen, editingJob = null, onClose, onAddJob, onSaveEdit }) {
+  const isEditing = Boolean(editingJob);
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
   const [location, setLocation] = useState('');
@@ -39,17 +40,31 @@ export default function AddJobModal({ isOpen, onClose, onAddJob }) {
 
   useEffect(() => {
     if (isOpen) {
-      setTitle('');
-      setCompany('');
-      setLocation('');
-      setRemote(false);
-      setType('Full Time');
-      setSalary('');
-      setUrl('');
-      setStatus('saved');
-      setAppliedDate('');
-      setFollowUpDate('');
-      setNotes('');
+      if (editingJob) {
+        setTitle(editingJob.title || '');
+        setCompany(editingJob.company || '');
+        setLocation(editingJob.location || '');
+        setRemote(Boolean(editingJob.remote));
+        setType(editingJob.type || 'Full Time');
+        setSalary(editingJob.salary || '');
+        setUrl(editingJob.url || '');
+        setStatus(editingJob.status || 'saved');
+        setAppliedDate(editingJob.appliedDate || '');
+        setFollowUpDate(editingJob.followUpDate || '');
+        setNotes(editingJob.notes || '');
+      } else {
+        setTitle('');
+        setCompany('');
+        setLocation('');
+        setRemote(false);
+        setType('Full Time');
+        setSalary('');
+        setUrl('');
+        setStatus('saved');
+        setAppliedDate('');
+        setFollowUpDate('');
+        setNotes('');
+      }
       setError('');
 
       setTimeout(() => {
@@ -58,7 +73,7 @@ export default function AddJobModal({ isOpen, onClose, onAddJob }) {
         }
       }, 20);
     }
-  }, [isOpen]);
+  }, [isOpen, editingJob]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -103,6 +118,27 @@ export default function AddJobModal({ isOpen, onClose, onAddJob }) {
 
     const cleanLocation = location.trim() || (remote ? 'Remote' : 'Location unspecified');
     const cleanNotes = notes.trim();
+
+    if (isEditing && onSaveEdit) {
+      const updatedJob = {
+        ...editingJob,
+        title: cleanTitle,
+        company: cleanCompany,
+        location: cleanLocation,
+        remote,
+        type,
+        salary: salary.trim(),
+        url: cleanUrl,
+        status,
+        appliedDate,
+        followUpDate,
+        notes: cleanNotes,
+        updatedAt: Date.now(),
+      };
+      onSaveEdit(editingJob.id, updatedJob);
+      onClose();
+      return;
+    }
 
     const manualJob = {
       id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -155,10 +191,12 @@ export default function AddJobModal({ isOpen, onClose, onAddJob }) {
             </div>
             <div>
               <h2 id="add-job-modal-title" className="alert-modal-title">
-                Add job manually
+                {isEditing ? 'Edit job details' : 'Add job manually'}
               </h2>
               <p className="alert-modal-subtitle">
-                Track a role found on a company site, LinkedIn, or referral.
+                {isEditing
+                  ? 'Update title, compensation, link, dates, or notes for this tracked role.'
+                  : 'Track a role found on a company site, LinkedIn, or referral.'}
               </p>
             </div>
           </div>
@@ -361,7 +399,7 @@ export default function AddJobModal({ isOpen, onClose, onAddJob }) {
               Cancel
             </button>
             <button type="submit" className="btn-primary-action">
-              Save to tracker
+              {isEditing ? 'Save changes' : 'Save to tracker'}
             </button>
           </div>
         </form>

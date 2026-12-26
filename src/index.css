@@ -3493,6 +3493,37 @@ body {
   }
 }
 
+/* Match score & saved cover letter / edit row */
+.meta-match-score {
+  color: var(--accent-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracker-meta-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.tracker-letter-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success-color);
+}
+
+.kanban-letter-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--success-color);
+  margin-bottom: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .job-card,
   .nav-tab,

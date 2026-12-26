@@ -82,6 +82,8 @@ export default function ProfileBuilder({
   profile,
   jobs,
   savedJobs,
+  preselectedJobId = '',
+  onSaveCoverLetter,
   onChangeProfile,
   onSearchSkill,
 }) {
@@ -885,6 +887,8 @@ export default function ProfileBuilder({
         profile={safeProfile}
         jobs={jobs}
         savedJobs={savedJobs}
+        preselectedJobId={preselectedJobId}
+        onSaveCoverLetter={onSaveCoverLetter}
       />
 
       <InterviewQuestionGenerator profile={safeProfile} />

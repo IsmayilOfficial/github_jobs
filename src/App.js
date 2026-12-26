@@ -11,6 +11,7 @@ import SalaryDistributionChart from './SalaryDistributionChart';
 import InsightsView from './InsightsView';
 import SavedKanbanBoard from './SavedKanbanBoard';
 import ProfileBuilder from './ProfileBuilder';
+import { computeJobMatch } from './coverLetterUtils';
 import {
   JOB_STATUSES,
   getTodayDateString,
@@ -53,7 +54,7 @@ function getInitialTheme() {
 
 const VALID_VIEWS = new Set(['all', 'saved', 'alerts', 'insights', 'profile']);
 const VALID_POSTED = new Set(['24h', '7d', '30d']);
-const VALID_SORTS = new Set(['newest', 'oldest', 'salary-desc', 'company']);
+const VALID_SORTS = new Set(['newest', 'oldest', 'salary-desc', 'match-desc', 'company']);
 
 function getInitialStateFromUrl() {
   const defaults = {
@@ -222,7 +223,7 @@ function jobMatchesCriteria(
   );
 }
 
-function sortJobs(list, sortBy) {
+function sortJobs(list, sortBy, matchById) {
   const copy = list.slice();
   if (sortBy === 'oldest') {
     copy.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -233,6 +234,15 @@ function sortJobs(list, sortBy) {
       const aVal = aRange ? aRange.max : -1;
       const bVal = bRange ? bRange.max : -1;
       if (bVal !== aVal) return bVal - aVal;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  } else if (sortBy === 'match-desc') {
+    copy.sort((a, b) => {
+      const aMatch = matchById && matchById.get(a.id);
+      const bMatch = matchById && matchById.get(b.id);
+      const aScore = aMatch ? aMatch.score : 0;
+      const bScore = bMatch ? bMatch.score : 0;
+      if (bScore !== aScore) return bScore - aScore;
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
   } else if (sortBy === 'company') {
@@ -287,6 +297,8 @@ function App() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [addJobModalOpen, setAddJobModalOpen] = useState(false);
+  const [editingJob, setEditingJob] = useState(null);
+  const [coverLetterTargetJobId, setCoverLetterTargetJobId] = useState('');
   const [alertNotice, setAlertNotice] = useState(null);
   const [backupNotice, setBackupNotice] = useState(null);
   const [hiddenNotice, setHiddenNotice] = useState(null);
@@ -471,6 +483,73 @@ function App() {
     setBackupNotice({
       tone: 'success',
       message: `Added "${manualJob.title}" at ${manualJob.company} to your application tracker.`,
+    });
+  };
+
+  const handleOpenEditJob = (job) => {
+    setEditingJob(job);
+    setAddJobModalOpen(true);
+  };
+
+  const handleSaveEditedJob = (jobId, updatedJob) => {
+    setSavedJobs((prev) =>
+      prev.map((item) =>
+        item.id === jobId ? { ...item, ...updatedJob, updatedAt: Date.now() } : item
+      )
+    );
+    setEditingJob(null);
+    setBackupNotice({
+      tone: 'success',
+      message: `Updated "${updatedJob.title}" at ${updatedJob.company}.`,
+    });
+  };
+
+  const handleDraftCoverLetter = (job) => {
+    if (!job || !job.id) return;
+    setCoverLetterTargetJobId(job.id);
+    setView('profile');
+  };
+
+  const handleSaveCoverLetter = (job, letterText, letterTone) => {
+    if (!job || !job.id) return;
+    const timestamp = Date.now();
+    const alreadySaved = savedById.has(job.id);
+
+    setSavedJobs((prev) => {
+      if (prev.some((item) => item.id === job.id)) {
+        return prev.map((item) =>
+          item.id === job.id
+            ? {
+                ...item,
+                coverLetter: letterText,
+                coverLetterTone: letterTone,
+                coverLetterUpdatedAt: timestamp,
+                updatedAt: timestamp,
+              }
+            : item
+        );
+      }
+      return [
+        {
+          ...job,
+          savedAt: timestamp,
+          status: job.status || 'saved',
+          appliedDate: job.appliedDate || '',
+          followUpDate: job.followUpDate || '',
+          notes: job.notes || '',
+          coverLetter: letterText,
+          coverLetterTone: letterTone,
+          coverLetterUpdatedAt: timestamp,
+        },
+        ...prev,
+      ];
+    });
+
+    setBackupNotice({
+      tone: 'success',
+      message: alreadySaved
+        ? `Updated saved cover letter for "${job.title}" at ${job.company}.`
+        : `Saved "${job.title}" at ${job.company} to your tracker with your cover letter.`,
     });
   };
 
@@ -860,6 +939,19 @@ function App() {
 
   const activeSourceList = view === 'saved' ? savedJobs : jobs;
 
+  const hasProfileMatchInput = Boolean(
+    profile && ((profile.skillsText || '').trim() || (profile.headline || '').trim())
+  );
+
+  const matchById = useMemo(() => {
+    const map = new Map();
+    if (!hasProfileMatchInput) return map;
+    activeSourceList.forEach((job) => {
+      map.set(job.id, computeJobMatch(job, profile));
+    });
+    return map;
+  }, [activeSourceList, profile, hasProfileMatchInput]);
+
   const filteredJobs = useMemo(() => {
     const matched = activeSourceList.filter((job) => {
       if (view === 'all' && !showHidden && hiddenSet.has(job.id)) {
@@ -871,7 +963,7 @@ function App() {
       }
       return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType, postedWithin, minSalary);
     });
-    return sortJobs(matched, sortBy);
+    return sortJobs(matched, sortBy, matchById);
   }, [
     activeSourceList,
     view,
@@ -885,6 +977,7 @@ function App() {
     postedWithin,
     minSalary,
     sortBy,
+    matchById,
   ]);
 
   const displayedJobs = filteredJobs.slice(0, visibleCount);
@@ -1144,6 +1237,8 @@ function App() {
             profile={profile}
             jobs={jobs}
             savedJobs={savedJobs}
+            preselectedJobId={coverLetterTargetJobId}
+            onSaveCoverLetter={handleSaveCoverLetter}
             onChangeProfile={setProfile}
             onSearchSkill={(skill) => {
               setKeyword(skill);
@@ -1567,6 +1662,8 @@ function App() {
                 jobs={filteredJobs}
                 onUpdateTracking={handleUpdateTracking}
                 onToggleSave={handleToggleSave}
+                onEditJob={handleOpenEditJob}
+                onDraftCoverLetter={handleDraftCoverLetter}
               />
             ) : (
               <>
@@ -1582,11 +1679,14 @@ function App() {
                         isHidden={hiddenSet.has(job.id)}
                         compact={isCompact}
                         activeKeyword={keyword}
+                        matchInfo={hasProfileMatchInput ? matchById.get(job.id) : null}
                         onToggleSave={handleToggleSave}
                         onHide={view === 'all' ? handleHideJob : undefined}
                         onUnhide={view === 'all' ? handleUnhideJob : undefined}
                         onFilterByTag={handleFilterByTag}
                         onFilterByCompany={handleFilterByCompany}
+                        onEditJob={view === 'saved' ? handleOpenEditJob : undefined}
+                        onDraftCoverLetter={handleDraftCoverLetter}
                         showTracker={view === 'saved'}
                         onUpdateTracking={handleUpdateTracking}
                       />
@@ -1645,8 +1745,13 @@ function App() {
 
       <AddJobModal
         isOpen={addJobModalOpen}
-        onClose={() => setAddJobModalOpen(false)}
+        editingJob={editingJob}
+        onClose={() => {
+          setAddJobModalOpen(false);
+          setEditingJob(null);
+        }}
         onAddJob={handleAddManualJob}
+        onSaveEdit={handleSaveEditedJob}
       />
     </div>
   );

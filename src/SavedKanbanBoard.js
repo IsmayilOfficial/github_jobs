@@ -9,6 +9,8 @@ export default function SavedKanbanBoard({
   jobs,
   onUpdateTracking,
   onToggleSave,
+  onEditJob,
+  onDraftCoverLetter,
 }) {
   const [draggedJobId, setDraggedJobId] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
@@ -138,6 +140,10 @@ export default function SavedKanbanBoard({
                         <p className="kanban-card-notes">{job.notes}</p>
                       )}
 
+                      {job.coverLetter && (
+                        <div className="kanban-letter-note">Cover letter saved</div>
+                      )}
+
                       <div className="kanban-card-footer">
                         <select
                           className="kanban-stage-select"
@@ -155,6 +161,26 @@ export default function SavedKanbanBoard({
                         </select>
 
                         <div className="kanban-card-links">
+                          {onEditJob && (
+                            <button
+                              type="button"
+                              className="kanban-link-btn"
+                              onClick={() => onEditJob(job)}
+                              aria-label={`Edit ${job.title}`}
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {onDraftCoverLetter && (
+                            <button
+                              type="button"
+                              className="kanban-link-btn"
+                              onClick={() => onDraftCoverLetter(job)}
+                              aria-label={`Open cover letter for ${job.title}`}
+                            >
+                              Letter
+                            </button>
+                          )}
                           {safeUrl && (
                             <a
                               href={safeUrl}

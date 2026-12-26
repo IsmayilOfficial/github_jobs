@@ -17,6 +17,8 @@ export default function CoverLetterGenerator({
   profile,
   jobs,
   savedJobs,
+  preselectedJobId = '',
+  onSaveCoverLetter,
 }) {
   const savedOptions = useMemo(() => (Array.isArray(savedJobs) ? savedJobs : []), [savedJobs]);
   const liveOptions = useMemo(() => {
@@ -28,12 +30,39 @@ export default function CoverLetterGenerator({
 
   const allOptions = useMemo(() => [...savedOptions, ...liveOptions], [savedOptions, liveOptions]);
 
-  const [selectedJobId, setSelectedJobId] = useState(() => (allOptions[0] ? allOptions[0].id : ''));
+  const [selectedJobId, setSelectedJobId] = useState(() =>
+    preselectedJobId || (allOptions[0] ? allOptions[0].id : '')
+  );
   const [tone, setTone] = useState('professional');
   const [customNote, setCustomNote] = useState('');
   const [draft, setDraft] = useState('');
   const [isManuallyEdited, setIsManuallyEdited] = useState(false);
+  const [loadedSavedFlag, setLoadedSavedFlag] = useState(false);
+  const [savedFeedback, setSavedFeedback] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Respect job shortcuts triggered from job cards
+  useEffect(() => {
+    if (!preselectedJobId) return;
+    setSelectedJobId(preselectedJobId);
+    setIsManuallyEdited(false);
+    setSavedFeedback(false);
+    const match = allOptions.find((item) => item.id === preselectedJobId);
+    if (match && match.coverLetter) {
+      setDraft(match.coverLetter);
+      if (match.coverLetterTone) setTone(match.coverLetterTone);
+      setLoadedSavedFlag(true);
+    } else {
+      setLoadedSavedFlag(false);
+    }
+    setTimeout(() => {
+      const heading = document.getElementById('cover-letter-heading');
+      if (heading && heading.scrollIntoView) {
+        heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselectedJobId]);
 
   // Keep selected job valid if saved/live lists finish loading after mount
   useEffect(() => {
@@ -56,19 +85,32 @@ export default function CoverLetterGenerator({
     [profile, selectedJob]
   );
 
+  const hasSavedLetter = Boolean(selectedJob && selectedJob.coverLetter);
+
   const handleGenerate = () => {
     if (!selectedJob) return;
     const text = draftCoverLetter({ profile, job: selectedJob, tone, customNote });
     setDraft(text);
     setIsManuallyEdited(false);
+    setLoadedSavedFlag(false);
+    setSavedFeedback(false);
   };
 
-  // Auto-generate when user switches job or tone if they haven't hand-edited the current draft
+  // Auto-generate when user switches job or tone if they haven't hand-edited or loaded a saved draft
   useEffect(() => {
-    if (!selectedJob || isManuallyEdited) return;
+    if (!selectedJob || isManuallyEdited || loadedSavedFlag) return;
     const text = draftCoverLetter({ profile, job: selectedJob, tone, customNote });
     setDraft(text);
-  }, [selectedJob, tone, profile, customNote, isManuallyEdited]);
+  }, [selectedJob, tone, profile, customNote, isManuallyEdited, loadedSavedFlag]);
+
+  const handleSaveToTracker = () => {
+    if (!selectedJob || !draft.trim() || !onSaveCoverLetter) return;
+    onSaveCoverLetter(selectedJob, draft, tone);
+    setLoadedSavedFlag(true);
+    setIsManuallyEdited(false);
+    setSavedFeedback(true);
+    setTimeout(() => setSavedFeedback(false), 2400);
+  };
 
   const handleCopy = () => {
     if (!draft.trim()) return;
@@ -128,12 +170,22 @@ export default function CoverLetterGenerator({
 
         {selectedJob && (
           <div className="cover-letter-actions">
+            {onSaveCoverLetter && (
+              <button
+                type="button"
+                className="btn-primary-action"
+                onClick={handleSaveToTracker}
+                disabled={!draft.trim()}
+              >
+                {savedFeedback ? 'Saved to tracker' : hasSavedLetter ? 'Update saved letter' : 'Save to tracker'}
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary-action"
               onClick={handleGenerate}
             >
-              {isManuallyEdited ? 'Regenerate draft' : 'Refresh draft'}
+              {isManuallyEdited || loadedSavedFlag ? 'Regenerate draft' : 'Refresh draft'}
             </button>
             <button
               type="button"
@@ -173,15 +225,25 @@ export default function CoverLetterGenerator({
                 className="modal-input"
                 value={selectedJobId}
                 onChange={(e) => {
-                  setSelectedJobId(e.target.value);
+                  const nextId = e.target.value;
+                  setSelectedJobId(nextId);
                   setIsManuallyEdited(false);
+                  setSavedFeedback(false);
+                  const nextJob = allOptions.find((item) => item.id === nextId);
+                  if (nextJob && nextJob.coverLetter) {
+                    setDraft(nextJob.coverLetter);
+                    if (nextJob.coverLetterTone) setTone(nextJob.coverLetterTone);
+                    setLoadedSavedFlag(true);
+                  } else {
+                    setLoadedSavedFlag(false);
+                  }
                 }}
               >
                 {savedOptions.length > 0 && (
                   <optgroup label={`Saved & tracked jobs (${savedOptions.length})`}>
                     {savedOptions.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.title} — {item.company}
+                        {item.title} — {item.company}{item.coverLetter ? ' (letter saved)' : ''}
                       </option>
                     ))}
                   </optgroup>
@@ -237,6 +299,7 @@ export default function CoverLetterGenerator({
                     onClick={() => {
                       setTone(item.value);
                       setIsManuallyEdited(false);
+                      setLoadedSavedFlag(false);
                     }}
                   >
                     {item.label}
@@ -257,6 +320,7 @@ export default function CoverLetterGenerator({
                 onChange={(e) => {
                   setCustomNote(e.target.value);
                   setIsManuallyEdited(false);
+                  setLoadedSavedFlag(false);
                 }}
                 placeholder="e.g. Mention why you admire their product, a shipped project metric, or timezone availability."
               />
@@ -276,7 +340,7 @@ export default function CoverLetterGenerator({
               </label>
               <span className="cover-letter-word-count">
                 {wordCount} {wordCount === 1 ? 'word' : 'words'}
-                {isManuallyEdited ? ' · Edited' : ''}
+                {loadedSavedFlag && !isManuallyEdited ? ' · Saved in tracker' : isManuallyEdited ? ' · Edited' : ''}
               </span>
             </div>
             <textarea

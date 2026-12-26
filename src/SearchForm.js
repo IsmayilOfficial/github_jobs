@@ -202,6 +202,7 @@ export default function SearchForm({
             aria-label="Sort jobs"
           >
             <option value="newest">Newest first</option>
+            <option value="match-desc">Best match</option>
             <option value="oldest">Oldest first</option>
             <option value="salary-desc">Highest salary</option>
             <option value="company">Company (A–Z)</option>
