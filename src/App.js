@@ -1306,7 +1306,18 @@ function App() {
                   : `${jobs.length} ${usingCache ? 'cached' : 'live'} ${jobs.length === 1 ? 'role' : 'roles'} ready to search, sort, and curate.`}
               </p>
             </div>
-            <PWAInstallButton />
+            <div className="hero-header-actions">
+              <button
+                type="button"
+                className="btn-refresh hero-export-btn"
+                onClick={handleExportBackup}
+                title="Export profile data, tracked jobs, notes, and cover letters as JSON backup"
+              >
+                <DownloadIcon />
+                <span>Export backup</span>
+              </button>
+              <PWAInstallButton />
+            </div>
           </div>
         </div>
 

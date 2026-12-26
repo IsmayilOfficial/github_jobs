@@ -1560,6 +1560,18 @@ body {
   flex-wrap: wrap;
 }
 
+.hero-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.hero-export-btn {
+  height: 38px;
+}
+
 .btn-install-app {
   display: inline-flex;
   align-items: center;
@@ -3269,6 +3281,13 @@ body {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+}
+
+.backup-export-btn {
+  height: 38px;
+  padding: 0 16px;
+  gap: 7px;
+  font-size: 13px;
 }
 
 .backup-restore-body {
