@@ -10,6 +10,7 @@ import PWAInstallButton from './PWAInstallButton';
 import SalaryDistributionChart from './SalaryDistributionChart';
 import InsightsView from './InsightsView';
 import SavedKanbanBoard from './SavedKanbanBoard';
+import ProfileBuilder from './ProfileBuilder';
 import {
   JOB_STATUSES,
   getTodayDateString,
@@ -50,7 +51,7 @@ function getInitialTheme() {
   return 'light';
 }
 
-const VALID_VIEWS = new Set(['all', 'saved', 'alerts', 'insights']);
+const VALID_VIEWS = new Set(['all', 'saved', 'alerts', 'insights', 'profile']);
 const VALID_POSTED = new Set(['24h', '7d', '30d']);
 const VALID_SORTS = new Set(['newest', 'oldest', 'salary-desc', 'company']);
 
@@ -296,6 +297,7 @@ function App() {
   const [hiddenJobIds, setHiddenJobIds] = useLocalStorage('github_jobs_hidden_v1', []);
   const [density, setDensity] = useLocalStorage('github_jobs_density_v1', 'comfortable');
   const [savedLayout, setSavedLayout] = useLocalStorage('github_jobs_saved_layout_v1', 'list');
+  const [profile, setProfile] = useLocalStorage('github_jobs_profile_v1', null);
   const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
 
   const fileInputRef = useRef(null);
@@ -561,6 +563,7 @@ function App() {
       alerts,
       recentSearches,
       hiddenJobIds,
+      profile,
     };
 
     try {
@@ -614,8 +617,9 @@ function App() {
         const hasValidAlerts = Array.isArray(parsed.alerts);
         const hasValidRecent = Array.isArray(parsed.recentSearches);
         const hasValidHidden = Array.isArray(parsed.hiddenJobIds);
+        const hasValidProfile = Boolean(parsed.profile && typeof parsed.profile === 'object');
 
-        if (!hasValidSaved && !hasValidAlerts && !hasValidRecent && !hasValidHidden) {
+        if (!hasValidSaved && !hasValidAlerts && !hasValidRecent && !hasValidHidden && !hasValidProfile) {
           throw new Error('No recognized backup data found in file.');
         }
 
@@ -680,6 +684,10 @@ function App() {
 
         if (parsed.density === 'compact' || parsed.density === 'comfortable') {
           setDensity(parsed.density);
+        }
+
+        if (hasValidProfile) {
+          setProfile(parsed.profile);
         }
 
         setBackupNotice({
@@ -949,6 +957,13 @@ function App() {
             >
               Insights
             </button>
+            <button
+              type="button"
+              className={`nav-tab${view === 'profile' ? ' is-active' : ''}`}
+              onClick={() => setView('profile')}
+            >
+              Profile
+            </button>
           </nav>
 
           <div className="top-bar-action">
@@ -984,6 +999,8 @@ function App() {
                   ? 'Your job alerts'
                   : view === 'insights'
                   ? 'Market & pipeline insights'
+                  : view === 'profile'
+                  ? 'Profile builder & resume preview'
                   : 'Find your next engineering and remote role'}
               </h1>
               <p className="hero-subtitle">
@@ -1003,6 +1020,8 @@ function App() {
                       } checking live listings in this browser.`
                   : view === 'insights'
                   ? `Compensation brackets, top skills, work model breakdown, and your application funnel across ${jobs.length} listings.`
+                  : view === 'profile'
+                  ? 'Upload your resume and organize your career details to review everything in one shareable card.'
                   : loading
                   ? 'Fetching live job listings...'
                   : `${jobs.length} ${usingCache ? 'cached' : 'live'} ${jobs.length === 1 ? 'role' : 'roles'} ready to search, sort, and curate.`}
@@ -1094,7 +1113,7 @@ function App() {
           </div>
         )}
 
-        {view !== 'alerts' && view !== 'insights' && (
+        {view !== 'alerts' && view !== 'insights' && view !== 'profile' && (
           <SearchForm
             keyword={keyword}
             location={location}
@@ -1117,6 +1136,19 @@ function App() {
             onApplyRecentSearch={handleApplyRecentSearch}
             onRemoveRecentSearch={handleRemoveRecentSearch}
             onClearRecentSearches={handleClearRecentSearches}
+          />
+        )}
+
+        {view === 'profile' && (
+          <ProfileBuilder
+            profile={profile}
+            onChangeProfile={setProfile}
+            onSearchSkill={(skill) => {
+              setKeyword(skill);
+              setView('all');
+              setVisibleCount(PAGE_SIZE);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
 
