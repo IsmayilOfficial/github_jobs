@@ -344,4 +344,79 @@ export function buildSalaryDistribution(jobs) {
   };
 }
 
+export function buildTopSkills(jobs, limit = 10) {
+  const counts = new Map();
+  (Array.isArray(jobs) ? jobs : []).forEach((job) => {
+    if (!Array.isArray(job.tags)) return;
+    const seenOnJob = new Set();
+    job.tags.forEach((rawTag) => {
+      const tag = String(rawTag || '').trim();
+      if (!tag) return;
+      const key = tag.toLowerCase();
+      if (seenOnJob.has(key)) return;
+      seenOnJob.add(key);
+
+      const prev = counts.get(key);
+      if (prev) {
+        prev.count += 1;
+      } else {
+        counts.set(key, { name: tag, count: 1 });
+      }
+    });
+  });
+
+  return Array.from(counts.values())
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
+export function buildWorkModelBreakdown(jobs) {
+  let remote = 0;
+  let onsite = 0;
+
+  (Array.isArray(jobs) ? jobs : []).forEach((job) => {
+    const isRemote =
+      Boolean(job.remote) ||
+      (job.location || '').toLowerCase().includes('remote') ||
+      (job.type || '').toLowerCase().includes('remote');
+    if (isRemote) {
+      remote += 1;
+    } else {
+      onsite += 1;
+    }
+  });
+
+  return [
+    { name: 'Remote', value: remote, key: 'remote' },
+    { name: 'On-site / Hybrid', value: onsite, key: 'onsite' },
+  ].filter((item) => item.value > 0);
+}
+
+export function buildSourceBreakdown(jobs) {
+  const counts = new Map();
+  (Array.isArray(jobs) ? jobs : []).forEach((job) => {
+    const source = job && job.source ? String(job.source).trim() : 'Other';
+    counts.set(source, (counts.get(source) || 0) + 1);
+  });
+
+  return Array.from(counts.entries())
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+export function buildPipelineFunnel(savedJobs) {
+  const counts = { saved: 0, applied: 0, interview: 0, offer: 0, rejected: 0 };
+  (Array.isArray(savedJobs) ? savedJobs : []).forEach((job) => {
+    const status = job && job.status && counts[job.status] !== undefined ? job.status : 'saved';
+    counts[status] += 1;
+  });
+
+  return JOB_STATUSES.map((status) => ({
+    status: status.value,
+    label: status.label,
+    count: counts[status.value],
+  }));
+}
+
+
 

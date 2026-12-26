@@ -203,6 +203,7 @@ export default function SearchForm({
           >
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
+            <option value="salary-desc">Highest salary</option>
             <option value="company">Company (A–Z)</option>
           </select>
         </div>

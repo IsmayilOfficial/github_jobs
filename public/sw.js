@@ -1,6 +1,6 @@
 /* Service Worker for GitHub Jobs PWA */
-const SHELL_CACHE = 'github-jobs-shell-v1';
-const DATA_CACHE = 'github-jobs-data-v1';
+const SHELL_CACHE = 'github-jobs-shell-v2';
+const DATA_CACHE = 'github-jobs-data-v2';
 
 const PRECACHE_URLS = [
   '/',
@@ -50,7 +50,9 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for live public job APIs so fresh listings appear when online
   const isJobApi =
-    url.hostname === 'www.arbeitnow.com' || url.hostname === 'remotive.com';
+    url.hostname === 'www.arbeitnow.com' ||
+    url.hostname === 'remotive.com' ||
+    url.hostname === 'jobicy.com';
 
   if (isJobApi) {
     event.respondWith(

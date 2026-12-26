@@ -10,6 +10,7 @@ const ACTIONS = {
 
 const ARBEITNOW_URL = 'https://www.arbeitnow.com/api/job-board-api';
 const REMOTIVE_URL = 'https://remotive.com/api/remote-jobs';
+const JOBICY_URL = 'https://jobicy.com/api/v2/remote-jobs?count=50';
 const FEED_CACHE_KEY = 'github_jobs_cached_feed_v1';
 
 function readCachedFeed() {
@@ -92,6 +93,79 @@ function normalizeRemotiveJob(item) {
   };
 }
 
+const CURRENCY_SYMBOLS = {
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  CAD: 'CA$',
+  AUD: 'A$',
+};
+
+function formatCompactAmount(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  if (num >= 1000) {
+    const k = num / 1000;
+    return `${Math.abs(k - Math.round(k)) < 0.05 ? Math.round(k) : k.toFixed(1)}k`;
+  }
+  return String(Math.round(num));
+}
+
+function formatJobicySalary(item) {
+  const rawMin = item.salaryMin ?? item.annualSalaryMin;
+  const rawMax = item.salaryMax ?? item.annualSalaryMax;
+  const minVal = rawMin != null && Number.isFinite(Number(rawMin)) && Number(rawMin) > 0 ? Number(rawMin) : null;
+  const maxVal = rawMax != null && Number.isFinite(Number(rawMax)) && Number(rawMax) > 0 ? Number(rawMax) : null;
+  if (!minVal && !maxVal) return '';
+
+  const currencyCode = String(item.salaryCurrency || 'USD').toUpperCase();
+  const symbol = CURRENCY_SYMBOLS[currencyCode] || `${currencyCode} `;
+  const period = String(item.salaryPeriod || 'yearly').toLowerCase();
+  const suffix =
+    period.includes('hour') ? '/hour' :
+    period.includes('month') ? '/month' :
+    period.includes('day') ? '/day' :
+    '';
+
+  if (minVal && maxVal && minVal !== maxVal) {
+    return `${symbol}${formatCompactAmount(minVal)} - ${symbol}${formatCompactAmount(maxVal)}${suffix}`;
+  }
+  return `${symbol}${formatCompactAmount(minVal || maxVal)}${suffix}`;
+}
+
+function normalizeJobicyJob(item) {
+  const { excerpt, blocks } = extractTextBlocks(item.jobDescription || item.jobExcerpt);
+  const rawTypes = Array.isArray(item.jobType) ? item.jobType : item.jobType ? [item.jobType] : [];
+  const typeLabel = rawTypes.length > 0 ? rawTypes.map((t) => formatJobType(String(t))).join(', ') : 'Full Time';
+
+  const tags = [];
+  if (Array.isArray(item.jobIndustry)) {
+    item.jobIndustry.forEach((ind) => {
+      if (ind && typeof ind === 'string') tags.push(ind.replace(/&amp;/g, '&').trim());
+    });
+  }
+  if (item.jobLevel && typeof item.jobLevel === 'string' && item.jobLevel.toLowerCase() !== 'any') {
+    tags.push(item.jobLevel.trim());
+  }
+
+  return {
+    id: `jobicy-${item.id}`,
+    title: item.jobTitle || 'Untitled Role',
+    company: item.companyName || 'Company',
+    location: item.jobGeo || 'Remote',
+    remote: true,
+    type: typeLabel,
+    salary: formatJobicySalary(item),
+    createdAt: item.pubDate ? new Date(item.pubDate).getTime() : Date.now(),
+    url: isSafeHttpUrl(item.url) ? item.url : '',
+    logo: isSafeHttpUrl(item.companyLogo) ? item.companyLogo : '',
+    source: 'Jobicy',
+    tags: tags.slice(0, 6),
+    excerpt,
+    blocks,
+  };
+}
+
 function reducer(state, action) {
   switch (action.type) {
     case ACTIONS.MAKE_REQUEST:
@@ -143,7 +217,8 @@ export default function useFetchJobs() {
     Promise.allSettled([
       axios.get(ARBEITNOW_URL, { cancelToken: source.token, timeout: 12000 }),
       axios.get(REMOTIVE_URL, { cancelToken: source.token, timeout: 12000 }),
-    ]).then(([arbeitnowRes, remotiveRes]) => {
+      axios.get(JOBICY_URL, { cancelToken: source.token, timeout: 12000 }),
+    ]).then(([arbeitnowRes, remotiveRes, jobicyRes]) => {
       if (!active) return;
 
       const combined = [];
@@ -161,6 +236,17 @@ export default function useFetchJobs() {
       }
 
       if (
+        jobicyRes.status === 'fulfilled' &&
+        jobicyRes.value &&
+        jobicyRes.value.data &&
+        Array.isArray(jobicyRes.value.data.jobs)
+      ) {
+        const jobicyJobs = jobicyRes.value.data.jobs.map(normalizeJobicyJob);
+        combined.push(...jobicyJobs);
+        if (jobicyJobs.length > 0) activeSources.push('Jobicy');
+      }
+
+      if (
         arbeitnowRes.status === 'fulfilled' &&
         arbeitnowRes.value &&
         arbeitnowRes.value.data &&
@@ -174,7 +260,8 @@ export default function useFetchJobs() {
       if (combined.length === 0) {
         const wasCanceled =
           (arbeitnowRes.status === 'rejected' && axios.isCancel(arbeitnowRes.reason)) ||
-          (remotiveRes.status === 'rejected' && axios.isCancel(remotiveRes.reason));
+          (remotiveRes.status === 'rejected' && axios.isCancel(remotiveRes.reason)) ||
+          (jobicyRes.status === 'rejected' && axios.isCancel(jobicyRes.reason));
         if (wasCanceled) return;
 
         const cached = readCachedFeed();

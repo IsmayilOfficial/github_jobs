@@ -2287,6 +2287,422 @@ body {
   }
 }
 
+/* Insights Dashboard View */
+.insights-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.insights-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  padding: 18px 22px;
+  gap: 18px;
+}
+
+.insights-kpi-item {
+  min-width: 0;
+}
+
+.insights-kpi-item + .insights-kpi-item {
+  border-left: 1px solid var(--border-hairline);
+  padding-left: 18px;
+}
+
+.insights-kpi-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.insights-kpi-value {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.insights-kpi-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.insights-view .salary-chart-panel {
+  margin-bottom: 0;
+}
+
+.insights-grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.insights-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  padding: 20px 22px;
+  min-width: 0;
+}
+
+.insights-panel-header {
+  margin-bottom: 14px;
+}
+
+.insights-chart-tall {
+  width: 100%;
+  height: 260px;
+}
+
+.insights-donut-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.insights-donut-wrap {
+  width: 100%;
+  height: 180px;
+}
+
+.insights-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.insights-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.insights-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.insights-legend-name {
+  color: var(--text-secondary);
+  flex: 1;
+  min-width: 0;
+}
+
+.insights-legend-value {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.insights-source-bars {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.insights-sublabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.insights-source-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.insights-source-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.insights-source-count {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-source-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.insights-source-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* Saved Kanban Board */
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(220px, 1fr));
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+  align-items: start;
+}
+
+.kanban-column {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  padding: 12px;
+  min-height: 220px;
+  transition: border-color 150ms var(--ease-smooth), background-color 150ms var(--ease-smooth);
+}
+
+.kanban-column.is-drag-over {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-tint);
+}
+
+.kanban-column-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 10px;
+}
+
+.kanban-column-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.kanban-column-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kanban-column-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kanban-empty-slot {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.kanban-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: 12px;
+  cursor: grab;
+  transition: border-color 150ms var(--ease-smooth), opacity 150ms var(--ease-smooth);
+}
+
+.kanban-card:hover {
+  border-color: var(--border-strong);
+}
+
+.kanban-card.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.kanban-card-top {
+  margin-bottom: 6px;
+}
+
+.kanban-card-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.kanban-card-company {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.kanban-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.kanban-followup {
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kanban-followup.is-overdue {
+  color: var(--danger-color);
+}
+
+.kanban-followup.is-today {
+  color: var(--saved-color);
+}
+
+.kanban-followup.is-upcoming {
+  color: var(--text-muted);
+}
+
+.kanban-card-notes {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.kanban-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.kanban-stage-select {
+  height: 28px;
+  padding: 0 6px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.kanban-stage-select:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.kanban-card-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.kanban-link-btn,
+.kanban-remove-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.kanban-link-btn {
+  color: var(--accent-text);
+}
+
+.kanban-link-btn:hover {
+  text-decoration: underline;
+}
+
+.kanban-remove-btn {
+  color: var(--text-muted);
+}
+
+.kanban-remove-btn:hover {
+  color: var(--danger-color);
+}
+
+@media (max-width: 960px) {
+  .insights-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .insights-kpi-item:nth-child(3) {
+    border-left: none;
+    padding-left: 0;
+  }
+
+  .insights-kpi-item:nth-child(3),
+  .insights-kpi-item:nth-child(4) {
+    border-top: 1px solid var(--border-hairline);
+    padding-top: 14px;
+  }
+
+  .insights-grid-two {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .insights-kpi-row {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+
+  .insights-kpi-item + .insights-kpi-item {
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid var(--border-hairline);
+    padding-top: 12px;
+  }
+
+  .insights-panel {
+    padding: 16px;
+  }
+
+  .insights-donut-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .insights-legend-list {
+    width: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .job-card,
   .nav-tab,
@@ -2299,6 +2715,8 @@ body {
   .skill-tag-btn,
   .density-btn,
   .salary-chart-toggle,
+  .kanban-column,
+  .kanban-card,
   .filter-toggle-btn,
   .status-filter-tab,
   .btn-primary-action,

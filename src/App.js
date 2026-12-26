@@ -8,12 +8,15 @@ import JobAlertModal from './JobAlertModal';
 import AddJobModal from './AddJobModal';
 import PWAInstallButton from './PWAInstallButton';
 import SalaryDistributionChart from './SalaryDistributionChart';
+import InsightsView from './InsightsView';
+import SavedKanbanBoard from './SavedKanbanBoard';
 import {
   JOB_STATUSES,
   getTodayDateString,
   getFollowUpState,
   buildSavedJobsCsv,
   matchesMinSalary,
+  parseAnnualSalaryRange,
 } from './jobUtils';
 
 const PAGE_SIZE = 20;
@@ -47,13 +50,47 @@ function getInitialTheme() {
   return 'light';
 }
 
-function getInitialKeywordFromUrl() {
+const VALID_VIEWS = new Set(['all', 'saved', 'alerts', 'insights']);
+const VALID_POSTED = new Set(['24h', '7d', '30d']);
+const VALID_SORTS = new Set(['newest', 'oldest', 'salary-desc', 'company']);
+
+function getInitialStateFromUrl() {
+  const defaults = {
+    keyword: '',
+    location: '',
+    remoteOnly: false,
+    jobType: '',
+    postedWithin: '',
+    minSalary: '',
+    sortBy: 'newest',
+    view: 'all',
+  };
   try {
     const params = new URLSearchParams(window.location.search);
-    return params.get('q') || '';
+    const posted = params.get('posted') || '';
+    const sort = params.get('sort') || '';
+    const viewParam = params.get('view') || '';
+
+    return {
+      keyword: params.get('q') || '',
+      location: params.get('loc') || '',
+      remoteOnly: params.get('remote') === '1',
+      jobType: params.get('type') || '',
+      postedWithin: VALID_POSTED.has(posted) ? posted : '',
+      minSalary: params.get('salary') || '',
+      sortBy: VALID_SORTS.has(sort) ? sort : 'newest',
+      view: VALID_VIEWS.has(viewParam) ? viewParam : 'all',
+    };
   } catch {
-    return '';
+    return defaults;
   }
+}
+
+function formatSourceList(sources) {
+  if (!Array.isArray(sources) || sources.length === 0) return '';
+  if (sources.length === 1) return sources[0];
+  if (sources.length === 2) return `${sources[0]} & ${sources[1]}`;
+  return `${sources.slice(0, -1).join(', ')} & ${sources[sources.length - 1]}`;
 }
 
 function RefreshIcon() {
@@ -188,6 +225,15 @@ function sortJobs(list, sortBy) {
   const copy = list.slice();
   if (sortBy === 'oldest') {
     copy.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  } else if (sortBy === 'salary-desc') {
+    copy.sort((a, b) => {
+      const aRange = parseAnnualSalaryRange(a.salary);
+      const bRange = parseAnnualSalaryRange(b.salary);
+      const aVal = aRange ? aRange.max : -1;
+      const bVal = bRange ? bRange.max : -1;
+      if (bVal !== aVal) return bVal - aVal;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
   } else if (sortBy === 'company') {
     copy.sort((a, b) => (a.company || '').localeCompare(b.company || '', undefined, { sensitivity: 'base' }));
   } else {
@@ -225,15 +271,17 @@ function SkeletonList() {
 }
 
 function App() {
-  const [keyword, setKeyword] = useState(getInitialKeywordFromUrl);
-  const [location, setLocation] = useState('');
-  const [remoteOnly, setRemoteOnly] = useState(false);
-  const [jobType, setJobType] = useState('');
-  const [postedWithin, setPostedWithin] = useState('');
-  const [minSalary, setMinSalary] = useState('');
-  const [sortBy, setSortBy] = useState('newest');
+  const initialUrlState = useMemo(() => getInitialStateFromUrl(), []);
+
+  const [keyword, setKeyword] = useState(initialUrlState.keyword);
+  const [location, setLocation] = useState(initialUrlState.location);
+  const [remoteOnly, setRemoteOnly] = useState(initialUrlState.remoteOnly);
+  const [jobType, setJobType] = useState(initialUrlState.jobType);
+  const [postedWithin, setPostedWithin] = useState(initialUrlState.postedWithin);
+  const [minSalary, setMinSalary] = useState(initialUrlState.minSalary);
+  const [sortBy, setSortBy] = useState(initialUrlState.sortBy);
   const [showHidden, setShowHidden] = useState(false);
-  const [view, setView] = useState('all'); // 'all' | 'saved' | 'alerts'
+  const [view, setView] = useState(initialUrlState.view); // 'all' | 'saved' | 'alerts' | 'insights'
   const [savedStatusFilter, setSavedStatusFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [alertModalOpen, setAlertModalOpen] = useState(false);
@@ -247,12 +295,34 @@ function App() {
   const [alerts, setAlerts] = useLocalStorage('github_jobs_alerts_v1', []);
   const [hiddenJobIds, setHiddenJobIds] = useLocalStorage('github_jobs_hidden_v1', []);
   const [density, setDensity] = useLocalStorage('github_jobs_density_v1', 'comfortable');
+  const [savedLayout, setSavedLayout] = useLocalStorage('github_jobs_saved_layout_v1', 'list');
   const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
 
   const fileInputRef = useRef(null);
   const isOnline = useOnlineStatus();
 
   const { jobs, loading, error, sources, usingCache, refetch } = useFetchJobs();
+
+  // Keep active filters and tab synced to URL query parameters for shareable links
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams();
+      if (keyword.trim()) params.set('q', keyword.trim());
+      if (location.trim()) params.set('loc', location.trim());
+      if (remoteOnly) params.set('remote', '1');
+      if (jobType) params.set('type', jobType);
+      if (postedWithin) params.set('posted', postedWithin);
+      if (minSalary) params.set('salary', minSalary);
+      if (sortBy && sortBy !== 'newest') params.set('sort', sortBy);
+      if (view && view !== 'all') params.set('view', view);
+
+      const query = params.toString();
+      const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, [keyword, location, remoteOnly, jobType, postedWithin, minSalary, sortBy, view]);
 
   // Keep <html data-theme> and native control color-scheme synced
   useEffect(() => {
@@ -822,9 +892,10 @@ function App() {
   );
   const sourceLabel =
     sources.length > 0
-      ? `${usingCache ? 'Cached from' : 'Live from'} ${sources.join(' & ')}`
+      ? `${usingCache ? 'Cached from' : 'Live from'} ${formatSourceList(sources)}`
       : '';
   const isCompact = density === 'compact';
+  const isKanban = view === 'saved' && savedLayout === 'board';
 
   return (
     <div className="app-shell">
@@ -871,6 +942,13 @@ function App() {
             >
               Alerts ({alerts.length})
             </button>
+            <button
+              type="button"
+              className={`nav-tab${view === 'insights' ? ' is-active' : ''}`}
+              onClick={() => setView('insights')}
+            >
+              Insights
+            </button>
           </nav>
 
           <div className="top-bar-action">
@@ -904,6 +982,8 @@ function App() {
                   ? 'Application tracker & saved jobs'
                   : view === 'alerts'
                   ? 'Your job alerts'
+                  : view === 'insights'
+                  ? 'Market & pipeline insights'
                   : 'Find your next engineering and remote role'}
               </h1>
               <p className="hero-subtitle">
@@ -921,6 +1001,8 @@ function App() {
                     : `${alerts.filter((a) => a.active).length} active ${
                         alerts.filter((a) => a.active).length === 1 ? 'alert' : 'alerts'
                       } checking live listings in this browser.`
+                  : view === 'insights'
+                  ? `Compensation brackets, top skills, work model breakdown, and your application funnel across ${jobs.length} listings.`
                   : loading
                   ? 'Fetching live job listings...'
                   : `${jobs.length} ${usingCache ? 'cached' : 'live'} ${jobs.length === 1 ? 'role' : 'roles'} ready to search, sort, and curate.`}
@@ -1012,7 +1094,7 @@ function App() {
           </div>
         )}
 
-        {view !== 'alerts' && (
+        {view !== 'alerts' && view !== 'insights' && (
           <SearchForm
             keyword={keyword}
             location={location}
@@ -1038,7 +1120,34 @@ function App() {
           />
         )}
 
-        {view === 'saved' && savedJobs.length > 0 && (
+        {view === 'insights' && (
+          <InsightsView
+            jobs={jobs}
+            savedJobs={savedJobs}
+            theme={theme}
+            loading={loading}
+            minSalary={minSalary}
+            onSelectMinSalary={handleMinSalaryChange}
+            onSelectSkill={(skill) => {
+              setKeyword(skill);
+              setView('all');
+              setVisibleCount(PAGE_SIZE);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectPipelineStage={(stage) => {
+              setSavedStatusFilter(stage);
+              setSavedLayout('list');
+              setView('saved');
+              setVisibleCount(PAGE_SIZE);
+            }}
+            onBrowseAll={() => {
+              setView('all');
+              setVisibleCount(PAGE_SIZE);
+            }}
+          />
+        )}
+
+        {view === 'saved' && !isKanban && savedJobs.length > 0 && (
           <div className="status-filter-bar" role="tablist" aria-label="Filter saved jobs by status">
             <button
               type="button"
@@ -1213,24 +1322,47 @@ function App() {
               </div>
 
               <div className="results-toolbar-actions">
-                <div className="density-toggle" role="group" aria-label="Card density">
-                  <button
-                    type="button"
-                    className={`density-btn${!isCompact ? ' is-active' : ''}`}
-                    onClick={() => setDensity('comfortable')}
-                    aria-pressed={!isCompact}
-                  >
-                    Comfortable
-                  </button>
-                  <button
-                    type="button"
-                    className={`density-btn${isCompact ? ' is-active' : ''}`}
-                    onClick={() => setDensity('compact')}
-                    aria-pressed={isCompact}
-                  >
-                    Compact
-                  </button>
-                </div>
+                {view === 'saved' && (
+                  <div className="density-toggle" role="group" aria-label="Tracker layout">
+                    <button
+                      type="button"
+                      className={`density-btn${!isKanban ? ' is-active' : ''}`}
+                      onClick={() => setSavedLayout('list')}
+                      aria-pressed={!isKanban}
+                    >
+                      List
+                    </button>
+                    <button
+                      type="button"
+                      className={`density-btn${isKanban ? ' is-active' : ''}`}
+                      onClick={() => setSavedLayout('board')}
+                      aria-pressed={isKanban}
+                    >
+                      Board
+                    </button>
+                  </div>
+                )}
+
+                {!isKanban && (
+                  <div className="density-toggle" role="group" aria-label="Card density">
+                    <button
+                      type="button"
+                      className={`density-btn${!isCompact ? ' is-active' : ''}`}
+                      onClick={() => setDensity('comfortable')}
+                      aria-pressed={!isCompact}
+                    >
+                      Comfortable
+                    </button>
+                    <button
+                      type="button"
+                      className={`density-btn${isCompact ? ' is-active' : ''}`}
+                      onClick={() => setDensity('compact')}
+                      aria-pressed={isCompact}
+                    >
+                      Compact
+                    </button>
+                  </div>
+                )}
 
                 {view === 'saved' && (
                   <>
@@ -1317,7 +1449,7 @@ function App() {
               </div>
             </div>
 
-            {((view === 'all' && jobs.length > 0) || (view === 'saved' && savedJobs.length > 0)) && (
+            {!isKanban && ((view === 'all' && jobs.length > 0) || (view === 'saved' && savedJobs.length > 0)) && (
               <SalaryDistributionChart
                 jobs={filteredJobs}
                 theme={theme}
@@ -1396,6 +1528,12 @@ function App() {
                   )}
                 </div>
               </div>
+            ) : isKanban ? (
+              <SavedKanbanBoard
+                jobs={filteredJobs}
+                onUpdateTracking={handleUpdateTracking}
+                onToggleSave={handleToggleSave}
+              />
             ) : (
               <>
                 <div className={`jobs-list${isCompact ? ' is-compact' : ''}`}>
@@ -1446,7 +1584,7 @@ function App() {
         <div className="app-footer-inner">
           <span>GitHub Jobs</span>
           <div className="footer-actions">
-            <span>Live listings from Arbeitnow and Remotive</span>
+            <span>Live listings from Arbeitnow, Remotive, and Jobicy</span>
             <span className="meta-dot" aria-hidden="true">·</span>
             <button type="button" className="footer-link-btn" onClick={handleExportCsv}>
               Export CSV
