@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { isSafeHttpUrl } from './jobUtils';
 import CoverLetterGenerator from './CoverLetterGenerator';
+import InterviewQuestionGenerator from './InterviewQuestionGenerator';
 
 const MAX_RESUME_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_TEXT_PREVIEW_CHARS = 20000;
@@ -885,6 +886,8 @@ export default function ProfileBuilder({
         jobs={jobs}
         savedJobs={savedJobs}
       />
+
+      <InterviewQuestionGenerator profile={safeProfile} />
     </div>
   );
 }
