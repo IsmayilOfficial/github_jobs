@@ -177,3 +177,80 @@ export function buildSavedJobsCsv(savedJobs) {
 
   return [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
 }
+
+const HOURS_PER_YEAR = 2080;
+const MONTHS_PER_YEAR = 12;
+const DAYS_PER_YEAR = 260;
+
+export function parseAnnualSalaryRange(salaryStr) {
+  if (!salaryStr || typeof salaryStr !== 'string') return null;
+
+  const trimmed = salaryStr.trim();
+  if (!trimmed) return null;
+
+  let annualMultiplier = 1;
+  if (/(\/\s*h(?:r|rs|our|ours)?\b|\bper\s+hour\b|\bhourly\b)/i.test(trimmed)) {
+    annualMultiplier = HOURS_PER_YEAR;
+  } else if (/(\/\s*mo(?:nth|nths)?\b|\bper\s+month\b|\bmonthly\b)/i.test(trimmed)) {
+    annualMultiplier = MONTHS_PER_YEAR;
+  } else if (/(\/\s*d(?:ay|ays)?\b|\bper\s+day\b|\bdaily\b)/i.test(trimmed)) {
+    annualMultiplier = DAYS_PER_YEAR;
+  }
+
+  const numberPattern = /(\d{1,3}(?:[,\s]\d{3})+|\d+(?:[.,]\d+)?)\s*(k)?/gi;
+  const rawTokens = [];
+  let match;
+  while ((match = numberPattern.exec(trimmed)) !== null) {
+    const rawNum = match[1];
+    const hasK = Boolean(match[2]);
+
+    let normalized;
+    if (/^\d{1,3}(?:[,\s]\d{3})+$/.test(rawNum)) {
+      normalized = rawNum.replace(/[,\s]/g, '');
+    } else {
+      normalized = rawNum.replace(',', '.');
+    }
+
+    const numeric = parseFloat(normalized);
+    if (!Number.isFinite(numeric) || numeric <= 0) continue;
+
+    rawTokens.push({ value: numeric, hasK });
+  }
+
+  if (rawTokens.length === 0) return null;
+
+  const anyHasK = rawTokens.some((token) => token.hasK);
+  const values = rawTokens
+    .map((token) => {
+      let amount = token.value;
+      if (token.hasK) {
+        amount *= 1000;
+      } else if (annualMultiplier === 1 && anyHasK && amount < 1000) {
+        amount *= 1000;
+      }
+      return Math.round(amount * annualMultiplier);
+    })
+    .filter((amount) => amount >= 5000 && amount <= 10000000);
+
+  if (values.length === 0) return null;
+
+  return {
+    min: Math.min(...values),
+    max: Math.max(...values),
+  };
+}
+
+export function matchesMinSalary(salaryStr, minSalaryFilter) {
+  if (!minSalaryFilter) return true;
+  if (minSalaryFilter === 'disclosed') {
+    return Boolean(salaryStr && String(salaryStr).trim());
+  }
+
+  const threshold = Number(minSalaryFilter);
+  if (!Number.isFinite(threshold) || threshold <= 0) return true;
+
+  const parsed = parseAnnualSalaryRange(salaryStr);
+  if (!parsed) return false;
+  return parsed.max >= threshold;
+}
+

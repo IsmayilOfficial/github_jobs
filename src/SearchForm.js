@@ -33,6 +33,7 @@ export default function SearchForm({
   remoteOnly,
   jobType,
   postedWithin,
+  minSalary,
   sortBy,
   availableJobTypes,
   onKeywordChange,
@@ -40,6 +41,7 @@ export default function SearchForm({
   onRemoteOnlyChange,
   onJobTypeChange,
   onPostedWithinChange,
+  onMinSalaryChange,
   onSortByChange,
   onSubmit,
   onClearAll,
@@ -49,7 +51,7 @@ export default function SearchForm({
   onClearRecentSearches,
 }) {
   const hasFilters = Boolean(
-    keyword.trim() || location.trim() || remoteOnly || jobType || postedWithin
+    keyword.trim() || location.trim() || remoteOnly || jobType || postedWithin || minSalary
   );
 
   return (
@@ -164,6 +166,27 @@ export default function SearchForm({
             <option value="24h">Last 24 hours</option>
             <option value="7d">Last 7 days</option>
             <option value="30d">Last 30 days</option>
+          </select>
+        </div>
+
+        <div className="filter-select-wrap">
+          <label htmlFor="job-salary-filter" className="filter-select-label">
+            Salary
+          </label>
+          <select
+            id="job-salary-filter"
+            className="filter-select"
+            value={minSalary}
+            onChange={(e) => onMinSalaryChange(e.target.value)}
+            aria-label="Filter by minimum salary"
+          >
+            <option value="">Any salary</option>
+            <option value="disclosed">Salary listed</option>
+            <option value="50000">$50k+ / yr</option>
+            <option value="75000">$75k+ / yr</option>
+            <option value="100000">$100k+ / yr</option>
+            <option value="125000">$125k+ / yr</option>
+            <option value="150000">$150k+ / yr</option>
           </select>
         </div>
 

@@ -12,6 +12,7 @@ import {
   getTodayDateString,
   getFollowUpState,
   buildSavedJobsCsv,
+  matchesMinSalary,
 } from './jobUtils';
 
 const PAGE_SIZE = 20;
@@ -138,7 +139,8 @@ function jobMatchesCriteria(
   locationText,
   remoteOnly = false,
   jobType = '',
-  postedWithin = ''
+  postedWithin = '',
+  minSalary = ''
 ) {
   const kw = (keywordText || '').trim().toLowerCase();
   const loc = (locationText || '').trim().toLowerCase();
@@ -169,7 +171,16 @@ function jobMatchesCriteria(
     matchesPosted = Boolean(job.createdAt) && job.createdAt >= cutoff;
   }
 
-  return matchesKeyword && matchesLocation && matchesRemote && matchesType && matchesPosted;
+  const matchesSalary = matchesMinSalary(job.salary, minSalary);
+
+  return (
+    matchesKeyword &&
+    matchesLocation &&
+    matchesRemote &&
+    matchesType &&
+    matchesPosted &&
+    matchesSalary
+  );
 }
 
 function sortJobs(list, sortBy) {
@@ -218,6 +229,7 @@ function App() {
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [jobType, setJobType] = useState('');
   const [postedWithin, setPostedWithin] = useState('');
+  const [minSalary, setMinSalary] = useState('');
   const [sortBy, setSortBy] = useState('newest');
   const [showHidden, setShowHidden] = useState(false);
   const [view, setView] = useState('all'); // 'all' | 'saved' | 'alerts'
@@ -659,6 +671,7 @@ function App() {
     setRemoteOnly(false);
     setJobType('');
     setPostedWithin('');
+    setMinSalary('');
     setVisibleCount(PAGE_SIZE);
     setView('all');
     setAlertNotice(null);
@@ -715,6 +728,11 @@ function App() {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const handleMinSalaryChange = (value) => {
+    setMinSalary(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleSortByChange = (value) => {
     setSortBy(value);
     setVisibleCount(PAGE_SIZE);
@@ -726,6 +744,7 @@ function App() {
     setRemoteOnly(false);
     setJobType('');
     setPostedWithin('');
+    setMinSalary('');
     setSavedStatusFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
@@ -753,6 +772,7 @@ function App() {
     setRemoteOnly(false);
     setJobType('');
     setPostedWithin('');
+    setMinSalary('');
     setSortBy('newest');
     setSavedStatusFilter('all');
     setShowHidden(false);
@@ -770,10 +790,23 @@ function App() {
         const jobStatus = job.status || 'saved';
         if (jobStatus !== savedStatusFilter) return false;
       }
-      return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType, postedWithin);
+      return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType, postedWithin, minSalary);
     });
     return sortJobs(matched, sortBy);
-  }, [activeSourceList, view, showHidden, hiddenSet, savedStatusFilter, keyword, location, remoteOnly, jobType, postedWithin, sortBy]);
+  }, [
+    activeSourceList,
+    view,
+    showHidden,
+    hiddenSet,
+    savedStatusFilter,
+    keyword,
+    location,
+    remoteOnly,
+    jobType,
+    postedWithin,
+    minSalary,
+    sortBy,
+  ]);
 
   const displayedJobs = filteredJobs.slice(0, visibleCount);
   const hasMore = filteredJobs.length > displayedJobs.length;
@@ -783,6 +816,7 @@ function App() {
       remoteOnly ||
       jobType ||
       postedWithin ||
+      minSalary ||
       (view === 'saved' && savedStatusFilter !== 'all')
   );
   const sourceLabel =
@@ -984,6 +1018,7 @@ function App() {
             remoteOnly={remoteOnly}
             jobType={jobType}
             postedWithin={postedWithin}
+            minSalary={minSalary}
             sortBy={sortBy}
             availableJobTypes={availableJobTypes}
             onKeywordChange={handleKeywordChange}
@@ -991,6 +1026,7 @@ function App() {
             onRemoteOnlyChange={handleRemoteOnlyChange}
             onJobTypeChange={handleJobTypeChange}
             onPostedWithinChange={handlePostedWithinChange}
+            onMinSalaryChange={handleMinSalaryChange}
             onSortByChange={handleSortByChange}
             onSubmit={handleSearchSubmit}
             onClearAll={handleClearFilters}
