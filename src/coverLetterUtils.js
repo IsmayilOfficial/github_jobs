@@ -4,6 +4,7 @@ export const COVER_LETTER_TONES = [
   { value: 'professional', label: 'Professional' },
   { value: 'enthusiastic', label: 'Enthusiastic' },
   { value: 'concise', label: 'Concise' },
+  { value: 'casual-cat', label: 'Casual Cat' },
 ];
 
 function parseSkills(raw) {
@@ -118,6 +119,8 @@ export function draftCoverLetter({ profile, job, tone = 'professional', customNo
     signOffLines.push('Best regards,', '', fullName);
   } else if (tone === 'concise') {
     signOffLines.push('Best,', fullName);
+  } else if (tone === 'casual-cat') {
+    signOffLines.push('Warm purrs,', '', fullName);
   } else {
     signOffLines.push('Sincerely,', '', fullName);
   }
@@ -131,6 +134,13 @@ export function draftCoverLetter({ profile, job, tone = 'professional', customNo
     }!${headline ? ` As a ${headline}, I would love to bring my energy and experience to help your team succeed.` : ' I would love the chance to contribute my skills to what your team is building.'}`,
     concise: `I'm applying for the ${roleTitle} role at ${companyName}.${
       headline ? ` I'm a ${headline} focused on shipping practical, high-impact work.` : ''
+    }`,
+    'casual-cat': `Hi ${companyName} team — I spotted your ${roleTitle} opening${
+      workContext ? ` (${workContext})` : ''
+    } and immediately perked up my ears.${
+      headline
+        ? ` As a ${headline}, I always land on my feet when it comes to shipping solid work and keeping projects humming.`
+        : ' I love chasing down tricky problems and always land on my feet.'
     }`,
   };
 
@@ -189,11 +199,15 @@ export function draftCoverLetter({ profile, job, tone = 'professional', customNo
       const skillSentence =
         tone === 'enthusiastic'
           ? `What makes this role an especially strong fit is the overlap with my background in ${formatSkillPhrase(matchedSkills)}. I'm eager to put these skills to work on day one at ${companyName}.`
+          : tone === 'casual-cat'
+          ? `Looks like a purr-fect overlap in our toolkit too — I spend plenty of time working with ${formatSkillPhrase(matchedSkills)}, so I can pounce right in and help out from day one.`
           : `My background aligns closely with the requirements of this role, particularly in ${formatSkillPhrase(matchedSkills)}. I am confident this experience would allow me to contribute effectively from the start.`;
       paragraphs.push(skillSentence);
     } else if (allSkills.length > 0) {
       paragraphs.push(
-        `My core strengths include ${formatSkillPhrase(allSkills)}, and I enjoy picking up new tools quickly to solve practical problems for the team.`
+        tone === 'casual-cat'
+          ? `My favorite tricks in the box include ${formatSkillPhrase(allSkills)}, and I'm always curious enough to pick up new tools fast.`
+          : `My core strengths include ${formatSkillPhrase(allSkills)}, and I enjoy picking up new tools quickly to solve practical problems for the team.`
       );
     }
 
@@ -206,7 +220,11 @@ export function draftCoverLetter({ profile, job, tone = 'professional', customNo
         .filter(Boolean)
         .join(' ');
       if (eduText) {
-        paragraphs.push(`I also hold ${eduText}.`);
+        paragraphs.push(
+          tone === 'casual-cat'
+            ? `On the formal side, I also hold ${eduText}.`
+            : `I also hold ${eduText}.`
+        );
       }
     }
 
@@ -217,14 +235,21 @@ export function draftCoverLetter({ profile, job, tone = 'professional', customNo
     paragraphs.push(
       tone === 'enthusiastic'
         ? `Thank you for considering my application. I would love the opportunity to speak with your team about how I can help ${companyName} reach its goals.`
+        : tone === 'casual-cat'
+        ? `Thanks for reading my note — I'd be delighted to chat about how I can help ${companyName} keep things running smoothly (minimal keyboard walking promised).`
         : `Thank you for your time and consideration. I welcome the opportunity to discuss how my experience can support ${companyName} as ${roleTitle}.`
     );
   }
 
+  const greeting =
+    tone === 'casual-cat'
+      ? `Meow ${companyName} Hiring Team,`
+      : `Dear ${companyName} Hiring Team,`;
+
   const parts = [
     headerLines.join('\n'),
     '',
-    `Dear ${companyName} Hiring Team,`,
+    greeting,
     '',
     paragraphs.join('\n\n'),
     '',

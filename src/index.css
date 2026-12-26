@@ -3286,6 +3286,10 @@ body {
   min-width: 0;
 }
 
+.cover-letter-controls .density-toggle {
+  flex-wrap: wrap;
+}
+
 .cover-letter-job-meta {
   padding: 10px 12px;
   background-color: var(--bg-canvas);
