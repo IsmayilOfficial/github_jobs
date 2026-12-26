@@ -5,6 +5,7 @@ import useOnlineStatus from './useOnlineStatus';
 import SearchForm from './SearchForm';
 import Job from './Job';
 import JobAlertModal from './JobAlertModal';
+import AddJobModal from './AddJobModal';
 import PWAInstallButton from './PWAInstallButton';
 import {
   JOB_STATUSES,
@@ -20,6 +21,12 @@ const FREQUENCY_LABELS = {
   instant: 'Instant checks',
   daily: 'Daily checks',
   weekly: 'Weekly checks',
+};
+
+const POSTED_WITHIN_MS = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
 };
 
 function getInitialTheme() {
@@ -62,6 +69,15 @@ function BellIcon() {
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
       <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <line x1="12" y1="5" x2="12" y2="19" />
+      <line x1="5" y1="12" x2="19" y2="12" />
     </svg>
   );
 }
@@ -116,7 +132,14 @@ function matchesJobType(jobTypeField, selectedType) {
   return jobTypeField.toLowerCase().includes(selectedType.toLowerCase());
 }
 
-function jobMatchesCriteria(job, keywordText, locationText, remoteOnly = false, jobType = '') {
+function jobMatchesCriteria(
+  job,
+  keywordText,
+  locationText,
+  remoteOnly = false,
+  jobType = '',
+  postedWithin = ''
+) {
   const kw = (keywordText || '').trim().toLowerCase();
   const loc = (locationText || '').trim().toLowerCase();
 
@@ -140,7 +163,13 @@ function jobMatchesCriteria(job, keywordText, locationText, remoteOnly = false, 
 
   const matchesType = matchesJobType(job.type, jobType);
 
-  return matchesKeyword && matchesLocation && matchesRemote && matchesType;
+  let matchesPosted = true;
+  if (postedWithin && POSTED_WITHIN_MS[postedWithin]) {
+    const cutoff = Date.now() - POSTED_WITHIN_MS[postedWithin];
+    matchesPosted = Boolean(job.createdAt) && job.createdAt >= cutoff;
+  }
+
+  return matchesKeyword && matchesLocation && matchesRemote && matchesType && matchesPosted;
 }
 
 function sortJobs(list, sortBy) {
@@ -188,17 +217,23 @@ function App() {
   const [location, setLocation] = useState('');
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [jobType, setJobType] = useState('');
+  const [postedWithin, setPostedWithin] = useState('');
   const [sortBy, setSortBy] = useState('newest');
+  const [showHidden, setShowHidden] = useState(false);
   const [view, setView] = useState('all'); // 'all' | 'saved' | 'alerts'
   const [savedStatusFilter, setSavedStatusFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [alertModalOpen, setAlertModalOpen] = useState(false);
+  const [addJobModalOpen, setAddJobModalOpen] = useState(false);
   const [alertNotice, setAlertNotice] = useState(null);
   const [backupNotice, setBackupNotice] = useState(null);
+  const [hiddenNotice, setHiddenNotice] = useState(null);
 
   const [savedJobs, setSavedJobs] = useLocalStorage('github_jobs_bookmarks_v1', []);
   const [recentSearches, setRecentSearches] = useLocalStorage('github_jobs_recent_searches_v1', []);
   const [alerts, setAlerts] = useLocalStorage('github_jobs_alerts_v1', []);
+  const [hiddenJobIds, setHiddenJobIds] = useLocalStorage('github_jobs_hidden_v1', []);
+  const [density, setDensity] = useLocalStorage('github_jobs_density_v1', 'comfortable');
   const [theme, setTheme] = useLocalStorage('github_jobs_theme_v1', getInitialTheme());
 
   const fileInputRef = useRef(null);
@@ -220,6 +255,8 @@ function App() {
     });
     return map;
   }, [savedJobs]);
+
+  const hiddenSet = useMemo(() => new Set(hiddenJobIds), [hiddenJobIds]);
 
   const availableJobTypes = useMemo(() => {
     const defaults = ['Full Time', 'Part Time', 'Contract', 'Internship', 'Freelance', 'On-site', 'Remote'];
@@ -251,8 +288,12 @@ function App() {
     }, 0);
   }, [savedJobs]);
 
+  const hiddenInFeedCount = useMemo(() => {
+    return jobs.filter((job) => hiddenSet.has(job.id)).length;
+  }, [jobs, hiddenSet]);
+
   const countMatchingLiveJobs = useCallback(
-    (kw, loc) => jobs.filter((job) => jobMatchesCriteria(job, kw, loc, false, '')).length,
+    (kw, loc) => jobs.filter((job) => jobMatchesCriteria(job, kw, loc, false, '', '')).length,
     [jobs]
   );
 
@@ -268,7 +309,7 @@ function App() {
 
       const seenSet = new Set(alert.seenJobIds || []);
       const matchingJobs = jobs.filter((job) =>
-        jobMatchesCriteria(job, alert.keyword, alert.location, false, '')
+        jobMatchesCriteria(job, alert.keyword, alert.location, false, '', '')
       );
       const brandNew = matchingJobs.filter((job) => !seenSet.has(job.id));
 
@@ -338,6 +379,49 @@ function App() {
     });
   };
 
+  const handleAddManualJob = (manualJob) => {
+    setSavedJobs((prev) => [manualJob, ...prev]);
+    setView('saved');
+    setSavedStatusFilter('all');
+    setBackupNotice({
+      tone: 'success',
+      message: `Added "${manualJob.title}" at ${manualJob.company} to your application tracker.`,
+    });
+  };
+
+  const handleHideJob = (job) => {
+    setHiddenJobIds((prev) => (prev.includes(job.id) ? prev : [job.id, ...prev]));
+    setHiddenNotice({ id: job.id, title: job.title });
+  };
+
+  const handleUnhideJob = (jobId) => {
+    setHiddenJobIds((prev) => prev.filter((id) => id !== jobId));
+    setHiddenNotice((prev) => (prev && prev.id === jobId ? null : prev));
+  };
+
+  const handleRestoreAllHidden = () => {
+    setHiddenJobIds([]);
+    setShowHidden(false);
+    setHiddenNotice(null);
+  };
+
+  const handleFilterByTag = (tag) => {
+    const cleanTag = tag.trim();
+    const isSame = keyword.trim().toLowerCase() === cleanTag.toLowerCase();
+    setKeyword(isSame ? '' : cleanTag);
+    setVisibleCount(PAGE_SIZE);
+    if (view === 'alerts') setView('all');
+  };
+
+  const handleFilterByCompany = (company) => {
+    const cleanCompany = (company || '').trim();
+    if (!cleanCompany) return;
+    setKeyword(cleanCompany);
+    setVisibleCount(PAGE_SIZE);
+    if (view === 'alerts') setView('all');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleUpdateTracking = (jobId, updates) => {
     setSavedJobs((prev) =>
       prev.map((item) => {
@@ -386,12 +470,14 @@ function App() {
 
   const handleExportBackup = () => {
     const payload = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       theme,
+      density,
       savedJobs,
       alerts,
       recentSearches,
+      hiddenJobIds,
     };
 
     try {
@@ -410,7 +496,9 @@ function App() {
         tone: 'success',
         message: `Exported ${savedJobs.length} saved ${savedJobs.length === 1 ? 'job' : 'jobs'}, ${alerts.length} ${
           alerts.length === 1 ? 'alert' : 'alerts'
-        }, and ${recentSearches.length} recent ${recentSearches.length === 1 ? 'search' : 'searches'}.`,
+        }, ${recentSearches.length} recent ${recentSearches.length === 1 ? 'search' : 'searches'}, and ${hiddenJobIds.length} hidden ${
+          hiddenJobIds.length === 1 ? 'job' : 'jobs'
+        }.`,
       });
     } catch {
       setBackupNotice({
@@ -442,8 +530,9 @@ function App() {
         const hasValidSaved = Array.isArray(parsed.savedJobs);
         const hasValidAlerts = Array.isArray(parsed.alerts);
         const hasValidRecent = Array.isArray(parsed.recentSearches);
+        const hasValidHidden = Array.isArray(parsed.hiddenJobIds);
 
-        if (!hasValidSaved && !hasValidAlerts && !hasValidRecent) {
+        if (!hasValidSaved && !hasValidAlerts && !hasValidRecent && !hasValidHidden) {
           throw new Error('No recognized backup data found in file.');
         }
 
@@ -497,8 +586,17 @@ function App() {
           });
         }
 
+        if (hasValidHidden) {
+          const incomingHidden = parsed.hiddenJobIds.filter((id) => typeof id === 'string');
+          setHiddenJobIds((prev) => Array.from(new Set([...prev, ...incomingHidden])));
+        }
+
         if (parsed.theme === 'dark' || parsed.theme === 'light') {
           setTheme(parsed.theme);
+        }
+
+        if (parsed.density === 'compact' || parsed.density === 'comfortable') {
+          setDensity(parsed.density);
         }
 
         setBackupNotice({
@@ -525,7 +623,7 @@ function App() {
 
   const handleCreateAlert = ({ keyword: kw, location: loc, email, frequency, browserNotify }) => {
     const initialMatches = jobs
-      .filter((job) => jobMatchesCriteria(job, kw, loc, false, ''))
+      .filter((job) => jobMatchesCriteria(job, kw, loc, false, '', ''))
       .map((job) => job.id);
 
     const newAlert = {
@@ -560,6 +658,7 @@ function App() {
     setLocation(alert.location || '');
     setRemoteOnly(false);
     setJobType('');
+    setPostedWithin('');
     setVisibleCount(PAGE_SIZE);
     setView('all');
     setAlertNotice(null);
@@ -611,6 +710,11 @@ function App() {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const handlePostedWithinChange = (value) => {
+    setPostedWithin(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleSortByChange = (value) => {
     setSortBy(value);
     setVisibleCount(PAGE_SIZE);
@@ -621,6 +725,7 @@ function App() {
     setLocation('');
     setRemoteOnly(false);
     setJobType('');
+    setPostedWithin('');
     setSavedStatusFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
@@ -647,8 +752,10 @@ function App() {
     setLocation('');
     setRemoteOnly(false);
     setJobType('');
+    setPostedWithin('');
     setSortBy('newest');
     setSavedStatusFilter('all');
+    setShowHidden(false);
     setVisibleCount(PAGE_SIZE);
   };
 
@@ -656,24 +763,33 @@ function App() {
 
   const filteredJobs = useMemo(() => {
     const matched = activeSourceList.filter((job) => {
+      if (view === 'all' && !showHidden && hiddenSet.has(job.id)) {
+        return false;
+      }
       if (view === 'saved' && savedStatusFilter !== 'all') {
         const jobStatus = job.status || 'saved';
         if (jobStatus !== savedStatusFilter) return false;
       }
-      return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType);
+      return jobMatchesCriteria(job, keyword, location, remoteOnly, jobType, postedWithin);
     });
     return sortJobs(matched, sortBy);
-  }, [activeSourceList, view, savedStatusFilter, keyword, location, remoteOnly, jobType, sortBy]);
+  }, [activeSourceList, view, showHidden, hiddenSet, savedStatusFilter, keyword, location, remoteOnly, jobType, postedWithin, sortBy]);
 
   const displayedJobs = filteredJobs.slice(0, visibleCount);
   const hasMore = filteredJobs.length > displayedJobs.length;
   const hasActiveFilters = Boolean(
-    keyword.trim() || location.trim() || remoteOnly || jobType || (view === 'saved' && savedStatusFilter !== 'all')
+    keyword.trim() ||
+      location.trim() ||
+      remoteOnly ||
+      jobType ||
+      postedWithin ||
+      (view === 'saved' && savedStatusFilter !== 'all')
   );
   const sourceLabel =
     sources.length > 0
       ? `${usingCache ? 'Cached from' : 'Live from'} ${sources.join(' & ')}`
       : '';
+  const isCompact = density === 'compact';
 
   return (
     <div className="app-shell">
@@ -758,7 +874,7 @@ function App() {
               <p className="hero-subtitle">
                 {view === 'saved'
                   ? savedJobs.length === 0
-                    ? 'Bookmark roles while browsing to track statuses, applied dates, follow-ups, and private notes locally.'
+                    ? 'Bookmark roles or add external postings manually to track statuses, dates, follow-ups, and notes.'
                     : `${savedJobs.length} tracked ${savedJobs.length === 1 ? 'role' : 'roles'} · ${statusCounts.applied} applied · ${statusCounts.interview} interview · ${statusCounts.offer} offer${
                         dueFollowUpsCount > 0
                           ? ` · ${dueFollowUpsCount} follow-up${dueFollowUpsCount === 1 ? '' : 's'} due`
@@ -772,7 +888,7 @@ function App() {
                       } checking live listings in this browser.`
                   : loading
                   ? 'Fetching live job listings...'
-                  : `${jobs.length} ${usingCache ? 'cached' : 'live'} ${jobs.length === 1 ? 'role' : 'roles'} ready to search, sort, and filter.`}
+                  : `${jobs.length} ${usingCache ? 'cached' : 'live'} ${jobs.length === 1 ? 'role' : 'roles'} ready to search, sort, and curate.`}
               </p>
             </div>
             <PWAInstallButton />
@@ -791,6 +907,30 @@ function App() {
                 Retry
               </button>
             )}
+          </div>
+        )}
+
+        {hiddenNotice && view === 'all' && (
+          <div className="hidden-notice-banner" role="status">
+            <span>
+              Hidden <strong>{hiddenNotice.title}</strong> from your feed.
+            </span>
+            <div className="alert-banner-actions">
+              <button
+                type="button"
+                className="btn-secondary-action"
+                onClick={() => handleUnhideJob(hiddenNotice.id)}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn-text-subtle"
+                onClick={() => setHiddenNotice(null)}
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -843,12 +983,14 @@ function App() {
             location={location}
             remoteOnly={remoteOnly}
             jobType={jobType}
+            postedWithin={postedWithin}
             sortBy={sortBy}
             availableJobTypes={availableJobTypes}
             onKeywordChange={handleKeywordChange}
             onLocationChange={handleLocationChange}
             onRemoteOnlyChange={handleRemoteOnlyChange}
             onJobTypeChange={handleJobTypeChange}
+            onPostedWithinChange={handlePostedWithinChange}
             onSortByChange={handleSortByChange}
             onSubmit={handleSearchSubmit}
             onClearAll={handleClearFilters}
@@ -1034,8 +1176,35 @@ function App() {
               </div>
 
               <div className="results-toolbar-actions">
+                <div className="density-toggle" role="group" aria-label="Card density">
+                  <button
+                    type="button"
+                    className={`density-btn${!isCompact ? ' is-active' : ''}`}
+                    onClick={() => setDensity('comfortable')}
+                    aria-pressed={!isCompact}
+                  >
+                    Comfortable
+                  </button>
+                  <button
+                    type="button"
+                    className={`density-btn${isCompact ? ' is-active' : ''}`}
+                    onClick={() => setDensity('compact')}
+                    aria-pressed={isCompact}
+                  >
+                    Compact
+                  </button>
+                </div>
+
                 {view === 'saved' && (
                   <>
+                    <button
+                      type="button"
+                      className="btn-inline-alert"
+                      onClick={() => setAddJobModalOpen(true)}
+                    >
+                      <PlusIcon />
+                      <span>Add job</span>
+                    </button>
                     <button
                       type="button"
                       className="btn-refresh"
@@ -1063,6 +1232,29 @@ function App() {
                     </button>
                   </>
                 )}
+
+                {view === 'all' && hiddenInFeedCount > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-refresh"
+                      onClick={() => setShowHidden((prev) => !prev)}
+                      aria-pressed={showHidden}
+                    >
+                      <span>{showHidden ? 'Hide dismissed' : `Show hidden (${hiddenInFeedCount})`}</span>
+                    </button>
+                    {showHidden && (
+                      <button
+                        type="button"
+                        className="btn-text-subtle"
+                        onClick={handleRestoreAllHidden}
+                      >
+                        Restore all
+                      </button>
+                    )}
+                  </>
+                )}
+
                 {view === 'all' && (keyword.trim() || location.trim()) && (
                   <button
                     type="button"
@@ -1073,6 +1265,7 @@ function App() {
                     <span>Alert me for this search</span>
                   </button>
                 )}
+
                 {view === 'all' && (
                   <button
                     type="button"
@@ -1096,12 +1289,19 @@ function App() {
                 </h2>
                 <p className="state-description">
                   {view === 'saved' && !hasActiveFilters
-                    ? 'Click Save on any listing to track its status, applied date, follow-up reminder, and private notes here.'
-                    : 'Try broadening your filters or set a job alert to watch for new matches.'}
+                    ? 'Save roles from the feed or add external postings manually to track your applications here.'
+                    : 'Try broadening your filters, checking hidden jobs, or setting a job alert.'}
                 </p>
                 <div className="state-panel-actions">
                   {view === 'saved' && !hasActiveFilters ? (
                     <>
+                      <button
+                        type="button"
+                        className="btn-primary-action"
+                        onClick={() => setAddJobModalOpen(true)}
+                      >
+                        Add job manually
+                      </button>
                       <button
                         type="button"
                         className="btn-secondary-action"
@@ -1111,7 +1311,7 @@ function App() {
                       </button>
                       <button
                         type="button"
-                        className="btn-primary-action"
+                        className="btn-secondary-action"
                         onClick={() => setView('all')}
                       >
                         Browse all jobs
@@ -1126,6 +1326,15 @@ function App() {
                       >
                         Clear filters
                       </button>
+                      {view === 'all' && hiddenInFeedCount > 0 && !showHidden && (
+                        <button
+                          type="button"
+                          className="btn-secondary-action"
+                          onClick={() => setShowHidden(true)}
+                        >
+                          Show hidden ({hiddenInFeedCount})
+                        </button>
+                      )}
                       {view === 'all' && (
                         <button
                           type="button"
@@ -1141,7 +1350,7 @@ function App() {
               </div>
             ) : (
               <>
-                <div className="jobs-list">
+                <div className={`jobs-list${isCompact ? ' is-compact' : ''}`}>
                   {displayedJobs.map((job) => {
                     const savedEntry = savedById.get(job.id);
                     const jobToRender = savedEntry ? { ...job, ...savedEntry } : job;
@@ -1150,7 +1359,14 @@ function App() {
                         key={job.id}
                         job={jobToRender}
                         isSaved={Boolean(savedEntry)}
+                        isHidden={hiddenSet.has(job.id)}
+                        compact={isCompact}
+                        activeKeyword={keyword}
                         onToggleSave={handleToggleSave}
+                        onHide={view === 'all' ? handleHideJob : undefined}
+                        onUnhide={view === 'all' ? handleUnhideJob : undefined}
+                        onFilterByTag={handleFilterByTag}
+                        onFilterByCompany={handleFilterByCompany}
                         showTracker={view === 'saved'}
                         onUpdateTracking={handleUpdateTracking}
                       />
@@ -1205,6 +1421,12 @@ function App() {
         onCountMatches={countMatchingLiveJobs}
         onClose={() => setAlertModalOpen(false)}
         onCreateAlert={handleCreateAlert}
+      />
+
+      <AddJobModal
+        isOpen={addJobModalOpen}
+        onClose={() => setAddJobModalOpen(false)}
+        onAddJob={handleAddManualJob}
       />
     </div>
   );

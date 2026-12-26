@@ -32,12 +32,14 @@ export default function SearchForm({
   location,
   remoteOnly,
   jobType,
+  postedWithin,
   sortBy,
   availableJobTypes,
   onKeywordChange,
   onLocationChange,
   onRemoteOnlyChange,
   onJobTypeChange,
+  onPostedWithinChange,
   onSortByChange,
   onSubmit,
   onClearAll,
@@ -46,7 +48,9 @@ export default function SearchForm({
   onRemoveRecentSearch,
   onClearRecentSearches,
 }) {
-  const hasFilters = Boolean(keyword.trim() || location.trim() || remoteOnly || jobType);
+  const hasFilters = Boolean(
+    keyword.trim() || location.trim() || remoteOnly || jobType || postedWithin
+  );
 
   return (
     <section className="search-section" aria-label="Job search">
@@ -61,8 +65,8 @@ export default function SearchForm({
             className="search-input"
             value={keyword}
             onChange={(e) => onKeywordChange(e.target.value)}
-            placeholder="Job title, company, or keyword"
-            aria-label="Job title, company, or keyword"
+            placeholder="Job title, company, or skill tag"
+            aria-label="Job title, company, or skill tag"
           />
           {keyword && (
             <button
@@ -142,6 +146,24 @@ export default function SearchForm({
                 {typeOption}
               </option>
             ))}
+          </select>
+        </div>
+
+        <div className="filter-select-wrap">
+          <label htmlFor="job-posted-filter" className="filter-select-label">
+            Posted
+          </label>
+          <select
+            id="job-posted-filter"
+            className="filter-select"
+            value={postedWithin}
+            onChange={(e) => onPostedWithinChange(e.target.value)}
+            aria-label="Filter by posting date"
+          >
+            <option value="">Any time</option>
+            <option value="24h">Last 24 hours</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
           </select>
         </div>
 

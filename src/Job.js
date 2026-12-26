@@ -25,6 +25,45 @@ function BookmarkIcon({ filled }) {
   );
 }
 
+function EyeOffIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+      <line x1="1" y1="1" x2="23" y2="23" />
+    </svg>
+  );
+}
+
+function EyeIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 function ShareIcon() {
   return (
     <svg
@@ -85,7 +124,14 @@ function ExternalLinkIcon() {
 export default function Job({
   job,
   isSaved,
+  isHidden = false,
+  compact = false,
+  activeKeyword = '',
   onToggleSave,
+  onHide,
+  onUnhide,
+  onFilterByTag,
+  onFilterByCompany,
   showTracker = false,
   onUpdateTracking,
 }) {
@@ -123,6 +169,12 @@ export default function Job({
       : '',
   ].filter(Boolean);
 
+  const visibleTags = Array.isArray(job.tags)
+    ? job.tags.filter((t) => typeof t === 'string' && t.trim()).slice(0, 4)
+    : [];
+
+  const normalizedKeyword = (activeKeyword || '').trim().toLowerCase();
+
   const handleCopyShareLink = async () => {
     let shareUrl = job.url;
     if (!shareUrl && typeof window !== 'undefined') {
@@ -154,7 +206,7 @@ export default function Job({
   };
 
   return (
-    <article className="job-card">
+    <article className={`job-card${compact ? ' is-compact' : ''}${isHidden ? ' is-hidden-job' : ''}`}>
       <div className="job-card-header">
         <div className="job-card-identity">
           <div className="company-avatar" aria-hidden="true">
@@ -172,20 +224,56 @@ export default function Job({
 
           <div className="job-card-titles">
             <h2 className="job-title">{job.title}</h2>
-            <div className="job-company">{job.company}</div>
+            {onFilterByCompany ? (
+              <button
+                type="button"
+                className="job-company-btn"
+                onClick={() => onFilterByCompany(job.company)}
+                title={`Filter jobs at ${job.company}`}
+              >
+                {job.company}
+              </button>
+            ) : (
+              <div className="job-company">{job.company}</div>
+            )}
           </div>
         </div>
 
-        <button
-          type="button"
-          className={`bookmark-btn${isSaved ? ' is-saved' : ''}`}
-          onClick={() => onToggleSave(job)}
-          aria-pressed={isSaved}
-          aria-label={isSaved ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
-        >
-          <BookmarkIcon filled={isSaved} />
-          <span>{isSaved ? 'Saved' : 'Save'}</span>
-        </button>
+        <div className="job-card-header-actions">
+          {!showTracker && isHidden && onUnhide && (
+            <button
+              type="button"
+              className="btn-card-utility"
+              onClick={() => onUnhide(job.id)}
+              aria-label={`Restore ${job.title}`}
+            >
+              <EyeIcon />
+              <span>Restore</span>
+            </button>
+          )}
+          {!showTracker && !isHidden && onHide && (
+            <button
+              type="button"
+              className="btn-card-utility"
+              onClick={() => onHide(job)}
+              aria-label={`Hide ${job.title}`}
+              title="Hide this job"
+            >
+              <EyeOffIcon />
+              <span>Hide</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`bookmark-btn${isSaved ? ' is-saved' : ''}`}
+            onClick={() => onToggleSave(job)}
+            aria-pressed={isSaved}
+            aria-label={isSaved ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
+          >
+            <BookmarkIcon filled={isSaved} />
+            <span>{isSaved ? 'Saved' : 'Save'}</span>
+          </button>
+        </div>
       </div>
 
       {metaParts.length > 0 && (
@@ -200,6 +288,14 @@ export default function Job({
               <span className="meta-item">{part}</span>
             </React.Fragment>
           ))}
+          {isHidden && (
+            <>
+              <span className="meta-dot" aria-hidden="true">
+                ·
+              </span>
+              <span className="meta-hidden-label">Hidden</span>
+            </>
+          )}
           {followUpLabel && (
             <>
               <span className="meta-dot" aria-hidden="true">
@@ -208,6 +304,25 @@ export default function Job({
               <span className={`meta-followup is-${followUpState}`}>{followUpLabel}</span>
             </>
           )}
+        </div>
+      )}
+
+      {visibleTags.length > 0 && onFilterByTag && (
+        <div className="job-tags-row" aria-label="Filter by skill tag">
+          {visibleTags.map((tag) => {
+            const isTagActive = normalizedKeyword === tag.trim().toLowerCase();
+            return (
+              <button
+                key={tag}
+                type="button"
+                className={`skill-tag-btn${isTagActive ? ' is-active' : ''}`}
+                onClick={() => onFilterByTag(tag)}
+                aria-pressed={isTagActive}
+              >
+                {tag}
+              </button>
+            );
+          })}
         </div>
       )}
 
